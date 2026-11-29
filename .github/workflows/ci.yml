@@ -23,3 +23,9 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+      - name: Check the plugin bundle is up to date
+        if: matrix.node == 24
+        run: |
+          npm run build:plugin
+          git diff --exit-code -- plugin
+          test -z "$(git status --porcelain -- plugin)"
