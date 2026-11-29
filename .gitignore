@@ -4,3 +4,4 @@ dist/
 .env
 .npmrc
 RELEASE.md
+.DS_Store

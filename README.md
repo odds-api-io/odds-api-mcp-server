@@ -1,6 +1,6 @@
 # Odds-API.io MCP Server
 
-[![npm version](https://img.shields.io/npm/v/odds-api-mcp-server)](https://www.npmjs.com/package/odds-api-mcp-server) [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![npm version](https://img.shields.io/npm/v/odds-api-mcp-server)](https://www.npmjs.com/package/odds-api-mcp-server) [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Glama MCP server](https://glama.ai/mcp/servers/odds-api-io/odds-api-mcp-server/badge)](https://glama.ai/mcp/servers/odds-api-io/odds-api-mcp-server)
 
 MCP server for the [Odds-API.io](https://odds-api.io) sports betting odds API. It gives Claude, Cursor, VS Code and other AI agents live and pre-match odds from [500+ bookmakers](https://odds-api.io/sportsbooks#coverage) across 37 sports, plus odds summaries, closing lines, bet settlement, same game parlays, golf outrights, value bets, arbitrage and dropping odds.
 
@@ -39,6 +39,16 @@ The server needs an Odds-API.io API key from a paid plan. Pick a plan at [odds-a
 - **Agent guide** in [`skills/odds-api/SKILL.md`](skills/odds-api/SKILL.md): call order, caching, quotas and 429 handling. Also served as the `odds-api://guide` resource and, in short form, as the server's `instructions`.
 
 ## Install in your client
+
+### Claude Code plugin
+
+The plugin bundles the MCP server and the agent guide skill, and asks for your API key when you enable it (stored in your system keychain, never in a config file):
+
+```
+/plugin install odds-api --marketplace odds-api-io/odds-api-mcp-server
+```
+
+On Claude Code older than 2.1.275, run `/plugin marketplace add odds-api-io/odds-api-mcp-server` first, then `/plugin install odds-api@odds-api-io`.
 
 ### One-Click Install (Claude Desktop)
 
