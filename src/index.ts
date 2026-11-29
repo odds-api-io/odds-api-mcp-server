@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { readFileSync } from "node:fs";
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
   CallToolRequestSchema,
@@ -1587,11 +1587,10 @@ function readGuide(): string {
 
 const toolMap = new Map(tools.map((tool) => [tool.name, tool]));
 
-const mcpServer = new McpServer(
+const server = new Server(
   { name: SERVER_NAME, version: SERVER_VERSION },
   { capabilities: { tools: {}, resources: {}, prompts: {} }, instructions: SERVER_INSTRUCTIONS },
 );
-const server = mcpServer.server;
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: tools.map(({ name, title, description, inputSchema, annotations }) => ({
@@ -1706,7 +1705,7 @@ async function main() {
   }
 
   const transport = new StdioServerTransport();
-  await mcpServer.connect(transport);
+  await server.connect(transport);
   console.error("Odds-API.io MCP Server running on stdio");
 }
 

@@ -67,3 +67,10 @@ node_modules/.package-lock.json
 node_modules/.vite/
 node_modules/@types/node/
 node_modules/undici-types/
+
+# Claude Code plugin
+.claude-plugin/
+plugin/
+scripts/
+node_modules/esbuild/
+node_modules/@esbuild/

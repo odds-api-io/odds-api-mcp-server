@@ -1,9 +1,0 @@
-{
-  "mcpServers": {
-    "odds-api": {
-      "command": "npx",
-      "args": ["-y", "odds-api-mcp-server"],
-      "env": { "ODDS_API_KEY": "${user_config.odds_api_key}" }
-    }
-  }
-}

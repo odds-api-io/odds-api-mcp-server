@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "odds-api": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/server/index.mjs"
+      ],
+      "env": {
+        "CLAUDE_PLUGIN_OPTION_ODDS_API_KEY": "${user_config.odds_api_key}"
+      }
+    }
+  }
+}

@@ -27,11 +27,5 @@
       "required": true
     }
   },
-  "icon": ".claude-plugin/icon.png",
-  "network": {
-    "hosts": [
-      "api.odds-api.io",
-      "registry.npmjs.org"
-    ]
-  }
+  "icon": ".claude-plugin/icon.png"
 }

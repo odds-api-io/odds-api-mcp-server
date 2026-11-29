@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "odds-api",
-      "source": "./",
+      "source": "./plugin",
       "description": "Sports betting odds from 500+ bookmakers: MCP server and agent guide."
     }
   ]
