@@ -23,7 +23,8 @@ jobs:
           for v in "$(node -p "require('./package.json').version")" \
                    "$(node -p "require('./server.json').version")" \
                    "$(node -p "require('./server.json').packages[0].version")" \
-                   "$(node -p "require('./manifest.json').version")"; do
+                   "$(node -p "require('./manifest.json').version")" \
+                   "$(node -p "require('./.claude-plugin/plugin.json').version")"; do
             if [ "$v" != "$TAG" ]; then
               echo "Version $v does not match release tag $TAG"; exit 1
             fi

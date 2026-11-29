@@ -1,0 +1,15 @@
+{
+  "name": "odds-api-io",
+  "owner": {
+    "name": "Odds-API.io",
+    "url": "https://odds-api.io"
+  },
+  "description": "Official Odds-API.io plugin: sports betting odds from 500+ bookmakers for Claude Code.",
+  "plugins": [
+    {
+      "name": "odds-api",
+      "source": "./",
+      "description": "Sports betting odds from 500+ bookmakers: MCP server and agent guide."
+    }
+  ]
+}
