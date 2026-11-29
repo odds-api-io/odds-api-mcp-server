@@ -1,7 +1,7 @@
 {
   "name": "odds-api",
   "displayName": "Odds-API.io",
-  "version": "1.9.2",
+  "version": "1.9.3",
   "description": "Live and pre-match odds from 500+ bookmakers across 37 sports: odds comparison, line movements, value bets, arbitrage, dropping odds, closing lines, bet settlement, same game parlays and golf outrights.",
   "author": {
     "name": "Odds-API.io",

@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.9.3 (2026-11-29)
+
+- Claude Code plugin: install with `/plugin install odds-api --marketplace odds-api-io/odds-api-mcp-server`. It lives in `plugin/`, runs a bundled server instead of downloading it with `npx`, and asks for the API key when enabled.
+- The server uses the SDK's low-level `Server` class. Tools, prompts and resources are unchanged.
+
 ## 1.9.2 (2026-11-26)
 
 - Docs: coverage is now 37 sports in the package, registry and extension descriptions, server instructions, README and skill.
