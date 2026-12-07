@@ -68,8 +68,10 @@ node_modules/.vite/
 node_modules/@types/node/
 node_modules/undici-types/
 
-# Claude Code plugin
+# Claude Code and Cursor plugins
 .claude-plugin/
+.cursor-plugin/
+assets/
 plugin/
 scripts/
 node_modules/esbuild/

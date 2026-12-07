@@ -2,7 +2,7 @@
 
 [![npm version](https://img.shields.io/npm/v/odds-api-mcp-server)](https://www.npmjs.com/package/odds-api-mcp-server) [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Glama MCP server](https://glama.ai/mcp/servers/odds-api-io/odds-api-mcp-server/badge)](https://glama.ai/mcp/servers/odds-api-io/odds-api-mcp-server)
 
-MCP server for the [Odds-API.io](https://odds-api.io) sports betting odds API. It gives Claude, Cursor, VS Code and other AI agents live and pre-match odds from [500+ bookmakers](https://odds-api.io/sportsbooks#coverage) across 37 sports, plus odds summaries, closing lines, bet settlement, same-game combinations, golf outrights, value bets, arbitrage and dropping odds.
+MCP server for the [Odds-API.io](https://odds-api.io) sports odds data API. It gives Claude, Cursor, VS Code and other AI agents live and pre-match odds from [500+ bookmakers](https://odds-api.io/sportsbooks#coverage) across 37 sports, plus odds summaries, line movements, closing odds, final results, same-game combination prices, golf outrights, prices above fair odds, cross-bookmaker price gaps and dropping odds.
 
 ## Quickstart
 
@@ -41,12 +41,11 @@ The server needs an Odds-API.io API key from a paid plan. Pick a plan at [odds-a
 - [Build with AI: llms.txt, OpenAPI spec and setup for Claude, Cursor and Copilot](https://docs.odds-api.io/ai-vibe-coding)
 - [MCP server setup in the SDK guide](https://docs.odds-api.io/guides/sdks#mcp-server-ai-tools)
 - [Quickstart: make your first request](https://docs.odds-api.io/quickstart)
-- [Find value bets](https://docs.odds-api.io/guides/value-bets) and [arbitrage opportunities](https://docs.odds-api.io/guides/arbitrage-bets)
 - [Full API reference](https://docs.odds-api.io/api-reference/introduction)
 
 ## Features
 
-- **36 tools covering every public Odds-API.io v3 REST endpoint**: sports, markets, events, odds, odds summaries, line movements, value bets, arbitrage, dropping odds, historical events and odds, closing lines, bet settlement, same-game combinations, golf outrights, participants, bookmaker id mappings and request quota. The WebSocket stream and the participant logo image are not tools; use the REST equivalents.
+- **36 tools covering every public Odds-API.io v3 REST endpoint**: sports, markets, events, odds, odds summaries, line movements, prices above fair odds, cross-bookmaker price gaps, dropping odds, historical events and odds, closing lines, result grading, same-game combination prices, golf outrights, participants, bookmaker id mappings and request quota. The WebSocket stream and the participant logo image are not tools; use the REST equivalents.
 - **Built for agents**: every tool says what to call first, what plan or add-on it needs and what it returns. Read tools carry `readOnlyHint`; only `select_bookmakers` and `clear_selected_bookmakers` change anything.
 - **Small responses**: compact JSON, a `markets` filter on every odds tool (market names per sport: [odds-api.io/markets](https://odds-api.io/markets)), and `fields` / `maxResults` on list tools.
 - **Clear errors**: a 403 (missing plan or add-on) or 429 (hourly limit) comes back with the API's own message and an instruction not to retry blindly.
@@ -57,13 +56,17 @@ The server needs an Odds-API.io API key from a paid plan. Pick a plan at [odds-a
 
 ### Claude Code plugin
 
-The plugin bundles the MCP server and the agent guide skill, and asks for your API key when you enable it (stored in your system keychain, never in a config file):
+The plugin connects Claude Code to the hosted server at `https://mcp.odds-api.io/mcp` and adds the agent guide skill. Nothing runs locally: sign in with your Odds-API.io account when Claude Code asks (or run `/mcp`).
 
 ```
 /plugin install odds-api --marketplace odds-api-io/odds-api-mcp-server
 ```
 
-On Claude Code older than 2.1.275, run `/plugin marketplace add odds-api-io/odds-api-mcp-server` first, then `/plugin install odds-api@odds-api-io`.
+On Claude Code older than 2.1.275, run `/plugin marketplace add odds-api-io/odds-api-mcp-server` first, then `/plugin install odds-api@odds-api-io`. To run the server locally with an API key instead, use the [Claude Code CLI](#claude-code-cli) setup below.
+
+### Cursor plugin
+
+The repository is also a Cursor plugin (`.cursor-plugin/plugin.json`): it adds the hosted server and the agent guide skill. Sign in with your Odds-API.io account when Cursor asks. To try it before it is listed in the Cursor marketplace, clone the repository into `~/.cursor/plugins/local/odds-api` and reload the window. To use only the server, see the Cursor line under [Hosted connector](#hosted-connector), or the local [Cursor](#cursor) setup with `npx`.
 
 ### One-Click Install (Claude Desktop)
 
@@ -296,11 +299,11 @@ Once configured, ask your AI assistant things like:
 - "Show me upcoming Premier League matches"
 - "Get ML and totals odds for the next Arsenal match from Bet365 and SingBet"
 - "Where is the best price on the Lakers game, and what is the fair price?"
-- "Find value bets on Bet365 in baseball"
-- "Are there arbitrage opportunities over 1% between Bet365 and Unibet in football?"
+- "Which Bet365 baseball prices are above the fair price?"
+- "Where do Bet365 and Unibet football prices differ by more than 1%?"
 - "Show me how the spread moved for event 12345"
 - "Give me Premier League closing lines for last season from Bet365"
-- "Did these three bets win?"
+- "How did these three selections grade?"
 - "Who is favourite to win the next PGA Tour event, and what are the Top 10 prices?"
 - "How many requests do I have left this hour?"
 
