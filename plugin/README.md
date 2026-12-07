@@ -1,11 +1,17 @@
 # Odds-API.io
 
-Sports betting odds from 500+ bookmakers across 37 sports: odds comparison, line movements, value bets, arbitrage, dropping odds, closing lines, bet settlement, same-game combinations and golf outrights.
+Sports odds data from 500+ bookmakers across 37 sports: live and pre-match odds, odds summaries, line movements, dropping odds, closing odds, final results, same-game combination prices and golf outrights.
 
-The plugin runs a local MCP server and adds an agent guide skill. It needs an Odds-API.io API key and Node.js 18 or later. Claude Code asks for the key when you enable the plugin and stores it as a sensitive setting. The server sends it only to api.odds-api.io, and also reads public documentation from docs.odds-api.io.
+Install:
 
-The server does not place bets. Two tools change your account: `select_bookmakers` and `clear_selected_bookmakers`.
+```
+/plugin install odds-api --marketplace odds-api-io/odds-api-mcp-server
+```
 
-`server/index.mjs` is built from `src/` in https://github.com/odds-api-io/odds-api-mcp-server with `npm run build:plugin`. Licenses of bundled packages are in `THIRD_PARTY_LICENSES.md`.
+The plugin connects Claude Code to the hosted Odds-API.io MCP server at `https://mcp.odds-api.io/mcp` and adds an agent guide skill. Nothing runs on your machine. The first time a tool is used, Claude Code opens a browser window so you can sign in with your Odds-API.io account (OAuth); the server then uses the API key of that account, so a paid plan is needed. Run `/mcp` to sign in again or sign out.
+
+The server is read-only apart from two tools that change your bookmaker selection: `select_bookmakers` and `clear_selected_bookmakers`.
+
+To run the server locally instead, with an API key in `ODDS_API_KEY`, see the npm package `odds-api-mcp-server` and the setup in https://github.com/odds-api-io/odds-api-mcp-server.
 
 Privacy policy: https://odds-api.io/privacy

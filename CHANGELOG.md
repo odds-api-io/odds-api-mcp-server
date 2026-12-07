@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Claude Code plugin: now connects to the hosted server at `https://mcp.odds-api.io/mcp` (sign in with your Odds-API.io account) instead of running a bundled local server, so it no longer asks for an API key. The local server is still available through npm (`npx -y odds-api-mcp-server`).
+- Cursor plugin: `.cursor-plugin/plugin.json` adds the hosted server and the agent guide skill to Cursor.
+- `npm run build:plugin` now only regenerates the plugin's copy of the agent guide.
+
 ## 1.10.0 (2026-12-07)
 
 - Hosted connector at `https://mcp.odds-api.io/mcp`: sign in with your Odds-API.io account from Claude, ChatGPT, Cursor, VS Code and other clients that support remote MCP servers. Listed in `server.json` as a `streamable-http` remote. Setup: https://docs.odds-api.io/mcp-connector.

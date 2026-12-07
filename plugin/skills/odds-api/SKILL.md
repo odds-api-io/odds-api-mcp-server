@@ -5,7 +5,7 @@ description: Use the Odds-API.io MCP server to answer questions about sports odd
 
 # Odds-API.io agent guide
 
-The `odds-api` MCP server wraps the Odds-API.io v3 REST API: odds from 500+ bookmakers across 37 sports. The API key comes from the plugin's settings only; never ask the user to paste it into the chat and never repeat it.
+The `odds-api` MCP server wraps the Odds-API.io v3 REST API: odds from 500+ bookmakers across 37 sports. The API key comes from the user's Odds-API.io sign-in to the hosted server; never ask the user to paste it into the chat and never repeat it.
 
 ## Call order
 

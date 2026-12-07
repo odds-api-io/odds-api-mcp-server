@@ -4,12 +4,12 @@
     "name": "Odds-API.io",
     "url": "https://odds-api.io"
   },
-  "description": "Official Odds-API.io plugin: sports betting odds from 500+ bookmakers for Claude Code.",
+  "description": "Official Odds-API.io plugin: sports odds data from 500+ bookmakers for Claude Code.",
   "plugins": [
     {
       "name": "odds-api",
       "source": "./plugin",
-      "description": "Sports betting odds from 500+ bookmakers: MCP server and agent guide."
+      "description": "Sports odds data from 500+ bookmakers: hosted MCP server and agent guide."
     }
   ]
 }
