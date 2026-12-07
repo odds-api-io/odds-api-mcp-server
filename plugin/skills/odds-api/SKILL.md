@@ -41,7 +41,7 @@ The `odds-api` MCP server wraps the Odds-API.io v3 REST API: odds from 500+ book
 - **403**: the plan or add-on does not include the endpoint (outrights, closing lines, settlement, mappings and dropping odds need a paid plan or add-on). Relay the message, which names what to enable, and do not retry.
 - **429**: the hourly limit is spent until the reset time in the message. Do not retry before then; `get_usage` shows the limit.
 - **400**: fix the arguments (usually a slug or market name).
-- **401**: the key was rejected; the user can check it or pick a plan at https://odds-api.io/pricing?ref=mcp.
+- **401**: the key was rejected; the user can check it or choose a plan at https://odds-api.io/pricing?ref=mcp.
 
 ## Caching
 
@@ -51,5 +51,5 @@ Prematch odds change every few seconds to minutes; catalogue data (sports, leagu
 
 - Name the bookmaker and when the price was updated (`updatedAt`).
 - Odds are decimal strings. Score periods use `p1..pN`, `ft`, `ot`, `ap` (older keys `period1`, `overtime`, `penalties`, `fulltime` stop on 12 November 2026).
-- `get_prices_above_fair`: `expectedValue` is bookmaker/fair x 100; the gap to fair in % = `expectedValue - 100` (103.42 means 3.42% above the fair estimate, below 100 means below it). `get_price_gaps`: `profitMargin` is already a percentage (2.48 means 2.48%).
+- `get_prices_above_fair`: the ratio field `expectedValue` is the bookmaker's price divided by the fair estimate, x 100; the gap to fair in % = `expectedValue - 100` (103.42 means 3.42% above the fair estimate, below 100 means below it). `get_price_gaps`: the gap size is already a percentage (2.48 means 2.48%).
 - Prices and fair-odds estimates are market data, not predictions. Present price gaps as figures calculated at the quoted prices: prices move quickly.

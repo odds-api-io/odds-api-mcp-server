@@ -13,7 +13,7 @@ import {
 // ── Constants ────────────────────────────────────────────────────────────────
 
 const SERVER_NAME = "odds-api-mcp";
-const SERVER_VERSION = "1.10.0";
+const SERVER_VERSION = "1.10.1";
 const API_BASE_URL = "https://api.odds-api.io/v3";
 let apiBaseUrl = API_BASE_URL;
 const DOCS_BASE_URL = "https://docs.odds-api.io";
@@ -804,7 +804,7 @@ const tools: ToolDefinition[] = [
     name: "get_prices_above_fair",
     title: "Prices above fair odds",
     description:
-      "Prices at one bookmaker that are higher than a fair-odds estimate derived from market consensus, with expectedValue, the outcome side (betSide), the bookmaker's price and a link to its event page. Prematch, refreshed every few seconds. Filter by sport and league and use maxResults to keep the list short. expectedValue is bookmaker/fair x 100; the gap to fair in % = expectedValue - 100 (103.42 means 3.42% above the fair estimate, below 100 means below it). Never multiply it by 100. The fair price is a statistical estimate from market data, not a prediction.",
+      "Prices at one bookmaker that are higher than a fair-odds estimate derived from market consensus. Each row has the outcome side, the bookmaker's price, a link to its event page and a ratio field, expectedValue: the bookmaker's price divided by the fair estimate, x 100. The gap to fair in % = expectedValue - 100 (103.42 means the price is 3.42% above the fair estimate, below 100 means below it). Never multiply it by 100. Prematch, refreshed every few seconds. Filter by sport and league and use maxResults to keep the list short. The fair price is a statistical estimate from market data, not a prediction.",
     annotations: READ_ONLY,
     inputSchema: {
       type: "object",
@@ -849,7 +849,7 @@ const tools: ToolDefinition[] = [
     name: "get_price_gaps",
     title: "Cross-bookmaker price gaps",
     description:
-      "Pricing inconsistencies across the named bookmakers: events where the best price for every outcome, taken across bookmakers, implies a combined probability under 100%. Prematch only, sorted by profitMargin (already a percentage after exchange fees: 2.48 means 2.48%, do not multiply by 100). Rows also carry the API's optimalStakes (proportional split) and maxStake (bookmaker limit) fields and links to each bookmaker's event page. Prices move fast, so present results as figures calculated at the quoted prices, never as guaranteed.",
+      "Cross-bookmaker price gaps across the named bookmakers: events where the best price for every outcome, taken across bookmakers, implies a combined probability under 100%. Each row gives the size of the gap as a percentage after exchange fees (that field is already a percentage: 2.48 means 2.48%, do not multiply by 100) and links to each bookmaker's event page. Prematch only, largest gaps first. Prices move fast, so present results as figures calculated at the quoted prices, never as guaranteed.",
     annotations: READ_ONLY,
     inputSchema: {
       type: "object",
@@ -869,7 +869,7 @@ const tools: ToolDefinition[] = [
         },
         minProfit: {
           type: "number",
-          description: "Minimum profitMargin in percent, 0-100 (e.g. 1.5)",
+          description: "Minimum gap size in percent, 0-100 (e.g. 1.5)",
         },
         allCombinations: {
           type: "boolean",
@@ -915,7 +915,7 @@ const tools: ToolDefinition[] = [
     name: "get_dropping_odds",
     title: "Dropping odds",
     description:
-      "Odds that dropped the most from opening at sharp bookmakers, with drop percentages since opening and over 12h, 24h and 48h. Refreshed every few seconds. Paid plans. For player prop markets, market.label holds the player name. Always pass sport when the user mentions or implies one: without it results are dominated by player props.",
+      "Odds that dropped the most from opening at market-leading bookmakers, with drop percentages since opening and over 12h, 24h and 48h. Refreshed every few seconds. Paid plans. For player prop markets, market.label holds the player name. Always pass sport when the user mentions or implies one: without it results are dominated by player props.",
     annotations: READ_ONLY,
     inputSchema: {
       type: "object",
@@ -1273,7 +1273,7 @@ const tools: ToolDefinition[] = [
     name: "get_sgp_legs",
     title: "Get selections for same-game combination pricing",
     description:
-      "List the legs of one pre-match event that can go into a same-game combination. Each leg has a copy-pasteable legId, market, hdp, label, side and, per bookmaker, eligible (can be combined there), price and updatedAt. Pass the legId values to quote_sgp; never build a legId by hand. The response also has bookmakers: one entry per requested bookmaker, in request order, with status ok, leg_unavailable, unsupported or temporarily_unavailable. When it is not ok, every leg reads eligible false at that bookmaker and nextAction says what to do: retry_later (call get_sgp_legs again after retryAfter seconds) or choose_other_bookmaker; leave that bookmaker out of quote_sgp. Pick legs that are eligible at every bookmaker you will quote, and never two sides of one line (for example ML home and ML away, or over and under the same total): the API rejects that with a 400. Page with limit (default 200, max 1000) and skip while hasMore is true. Use markets to keep the response small. Included in all paid plans.",
+      "List the legs of one pre-match event that can go into a same-game combination. Each leg has a copy-pasteable legId, market, hdp, label, side and, per bookmaker, eligible (can be combined there), price and updatedAt. Pass the legId values to quote_sgp; never build a legId by hand. The response also has bookmakers: one entry per requested bookmaker, in request order, with status ok, leg_unavailable, unsupported or temporarily_unavailable. When it is not ok, every leg reads eligible false at that bookmaker and nextAction says what to do: retry_later (call get_sgp_legs again after retryAfter seconds) or choose_other_bookmaker; leave that bookmaker out of quote_sgp. Choose legs that are eligible at every bookmaker you will quote, and never two sides of one line (for example ML home and ML away, or over and under the same total): the API rejects that with a 400. Page with limit (default 200, max 1000) and skip while hasMore is true. Use markets to keep the response small. Included in all paid plans.",
     annotations: READ_ONLY,
     inputSchema: {
       type: "object",

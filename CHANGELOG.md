@@ -1,7 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.10.1 (2026-12-07)
 
+- Tool descriptions read as sports data throughout. `get_price_gaps` describes the gap size as a percentage without naming the response's stake fields; `get_prices_above_fair` describes the outcome side and the ratio of price to fair estimate; `get_dropping_odds` refers to market-leading bookmakers; the minimum gap argument is described as a gap size. The same wording is in SKILL.md, the README and `manifest.json`. Tool names, arguments and responses are unchanged.
 - Claude Code plugin: now connects to the hosted server at `https://mcp.odds-api.io/mcp` (sign in with your Odds-API.io account) instead of running a bundled local server, so it no longer asks for an API key. The local server is still available through npm (`npx -y odds-api-mcp-server`).
 - Cursor plugin: `.cursor-plugin/plugin.json` adds the hosted server and the agent guide skill to Cursor.
 - `npm run build:plugin` now only regenerates the plugin's copy of the agent guide.
