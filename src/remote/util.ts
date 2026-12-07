@@ -18,6 +18,7 @@ body{font-family:system-ui,-apple-system,sans-serif;max-width:28rem;margin:4rem 
 h1{font-size:1.35rem}
 button{font:inherit;padding:.6rem 1.1rem;border-radius:.5rem;border:1px solid #111;background:#111;color:#fff;cursor:pointer;margin:.25rem .5rem .25rem 0}
 button.secondary{background:#fff;color:#111}
+.tag{font-size:.8rem;padding:.1rem .45rem;border-radius:.4rem;background:#fde68a;color:#78350f;font-weight:600}
 </style>
 </head>
 <body>

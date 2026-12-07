@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import cors from "cors";
+import { ipKeyGenerator } from "express-rate-limit";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { authorizationHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/authorize.js";
 import { tokenHandler } from "@modelcontextprotocol/sdk/server/auth/handlers/token.js";
@@ -34,21 +35,36 @@ const mcpCors = cors({
   maxAge: 86400,
 });
 
-// A raw Odds-API.io key has no dots; our access tokens are JWTs.
+// Odds-API.io keys are 64 hex characters; access tokens (JWTs) and refresh tokens never match this.
 function isRawApiKey(token: string): boolean {
-  return /^[A-Za-z0-9_-]{16,256}$/.test(token);
+  return /^[0-9a-f]{64}$/i.test(token);
+}
+
+// Traffic arrives through Cloudflare, so the socket address is our own proxy; CF-Connecting-IP is the client.
+function clientIp(req: Request): string {
+  const header = req.headers["cf-connecting-ip"];
+  return ipKeyGenerator((typeof header === "string" && header) || req.ip || "unknown");
+}
+
+function clientIdOrIp(req: Request): string {
+  const id = req.body?.client_id;
+  return typeof id === "string" && id ? `client:${id}` : clientIp(req);
 }
 
 // The SDK's client authentication only reads the form body, so accept HTTP Basic too.
-function clientSecretBasic(req: Request, _res: Response, next: NextFunction): void {
+function clientSecretBasic(req: Request, res: Response, next: NextFunction): void {
   const header = req.headers.authorization;
   if (header?.toLowerCase().startsWith("basic ")) {
     const decoded = Buffer.from(header.slice(6).trim(), "base64").toString("utf8");
     const separator = decoded.indexOf(":");
-    if (separator > 0) {
+    try {
+      if (separator <= 0) throw new Error("no separator");
       req.body = req.body ?? {};
       req.body.client_id ??= decodeURIComponent(decoded.slice(0, separator));
       req.body.client_secret ??= decodeURIComponent(decoded.slice(separator + 1));
+    } catch {
+      res.status(401).set("WWW-Authenticate", "Basic").json({ error: "invalid_client", error_description: "Malformed Basic credentials" });
+      return;
     }
   }
   next();
@@ -79,7 +95,8 @@ export function createApp(options: AppOptions): express.Express {
   const issuer = publicUrl;
   const resourceUrl = provider.resourceUrl.href;
   const resourceMetadataUrl = `${publicUrl}/.well-known/oauth-protected-resource/mcp`;
-  const limit = (windowMs: number, max: number) => (options.rateLimits === false ? false : { windowMs, max });
+  const limit = (windowMs: number, max: number, keyGenerator: (req: Request) => string = clientIp) =>
+    options.rateLimits === false ? false : { windowMs, max, keyGenerator };
 
   const app = express();
   app.disable("x-powered-by");
@@ -135,14 +152,15 @@ export function createApp(options: AppOptions): express.Express {
     cors(),
     express.urlencoded({ extended: false }),
     clientSecretBasic,
-    tokenHandler({ provider, rateLimit: limit(15 * 60_000, 3000) }),
+    tokenHandler({ provider, rateLimit: limit(15 * 60_000, 6000, clientIdOrIp) }),
   );
   app.use(
     "/register",
+    express.json({ limit: "16kb" }),
     clientRegistrationHandler({
       clientsStore: provider.clientsStore,
       clientSecretExpirySeconds: 0,
-      rateLimit: limit(60 * 60_000, 1000),
+      rateLimit: limit(60 * 60_000, 20),
     }),
   );
   app.use(
@@ -150,7 +168,7 @@ export function createApp(options: AppOptions): express.Express {
     cors(),
     express.urlencoded({ extended: false }),
     clientSecretBasic,
-    revocationHandler({ provider, rateLimit: limit(15 * 60_000, 1000) }),
+    revocationHandler({ provider, rateLimit: limit(15 * 60_000, 1000, clientIdOrIp) }),
   );
 
   const bearerAuth = requireBearerAuth({
@@ -215,7 +233,11 @@ export function createApp(options: AppOptions): express.Express {
     },
   );
 
-  app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((error: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
+    if (error.status && error.status >= 400 && error.status < 500) {
+      if (!res.headersSent) res.status(error.status).json({ error: "invalid_request", error_description: error.message });
+      return;
+    }
     console.error(`Unhandled error: ${error.message}`);
     if (!res.headersSent) res.status(500).json({ error: "server_error" });
   });

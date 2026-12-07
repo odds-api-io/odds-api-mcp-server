@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes, randomUUID } from "node:crypto";
 import type { Request, Response } from "express";
 import { SignJWT, jwtVerify } from "jose";
 import type { OAuthRegisteredClientsStore } from "@modelcontextprotocol/sdk/server/auth/clients.js";
@@ -21,11 +21,25 @@ import { escapeHtml, htmlPage, mask } from "./util.js";
 
 export const ACCESS_TOKEN_TTL = 60 * 60;
 export const REFRESH_TOKEN_TTL = 30 * 24 * 60 * 60;
-const CLIENT_TTL = 180 * 24 * 60 * 60;
+const DAY = 24 * 60 * 60;
+// A sign-in lasts at most this long, however often it is refreshed.
+export const SESSION_MAX = 90 * DAY;
+// Without an upstream refresh token the email cannot be re-checked, so sessions end sooner.
+export const SESSION_MAX_UNCHECKED = 30 * DAY;
+const CLIENT_TTL = 180 * DAY;
+const UNUSED_CLIENT_TTL = DAY;
+const USED_MARKER_TTL = DAY;
 const PENDING_TTL = 10 * 60;
 const CODE_TTL = 5 * 60;
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const APP_SCHEMES = new Set(["cursor:", "vscode:", "vscode-insiders:", "windsurf:"]);
+const KNOWN_CLIENT_HOSTS = ["claude.ai", "claude.com", "chatgpt.com", "openai.com"];
+
+const MAX_REDIRECT_URIS = 10;
+const MAX_URI_LENGTH = 2048;
+const MAX_CLIENT_NAME = 100;
+const MAX_ARRAY_ITEMS = 10;
 
 interface PendingAuthorization {
   clientId: string;
@@ -38,16 +52,23 @@ interface PendingAuthorization {
   nonce?: string;
 }
 
-interface Grant {
+interface Identity {
   clientId: string;
   sub: string;
   email: string;
   scopes: string[];
+  // Seconds since epoch of the original sign-in, carried through every refresh.
+  authTime: number;
+  upstreamRefresh?: string;
 }
 
-interface CodeGrant extends Grant {
+interface CodeGrant extends Identity {
   redirectUri: string;
   codeChallenge: string;
+}
+
+interface Grant extends Identity {
+  familyId: string;
 }
 
 export interface OAuthOptions {
@@ -72,10 +93,43 @@ export function validateRedirectUri(value: string): void {
     throw new InvalidClientMetadataError(`redirect_uri is not a valid URL`);
   }
   if (url.hash) throw new InvalidClientMetadataError("redirect_uri must not have a fragment");
+  if (value.length > MAX_URI_LENGTH) throw new InvalidClientMetadataError("redirect_uri is too long");
   const loopback = url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname);
-  if (url.protocol !== "https:" && !loopback) {
+  if (url.protocol !== "https:" && !loopback && !APP_SCHEMES.has(url.protocol)) {
     throw new InvalidClientMetadataError("redirect_uri must use https (http is allowed only for localhost)");
   }
+}
+
+function validateClientMetadata(client: Record<string, unknown>): void {
+  const uris = client.redirect_uris as unknown[];
+  if (!uris.length) throw new InvalidClientMetadataError("redirect_uris is required");
+  if (uris.length > MAX_REDIRECT_URIS) throw new InvalidClientMetadataError(`at most ${MAX_REDIRECT_URIS} redirect_uris`);
+  uris.forEach((uri) => validateRedirectUri(String(uri)));
+  if (typeof client.client_name === "string" && client.client_name.length > MAX_CLIENT_NAME) {
+    throw new InvalidClientMetadataError(`client_name is longer than ${MAX_CLIENT_NAME} characters`);
+  }
+  for (const [field, value] of Object.entries(client)) {
+    if (field === "redirect_uris" || field === "client_secret") continue;
+    if (typeof value === "string" && value.length > MAX_URI_LENGTH) {
+      throw new InvalidClientMetadataError(`${field} is too long`);
+    }
+    if (Array.isArray(value)) {
+      if (value.length > MAX_ARRAY_ITEMS) throw new InvalidClientMetadataError(`${field} has too many items`);
+      if (value.some((item) => typeof item !== "string" || item.length > MAX_URI_LENGTH)) {
+        throw new InvalidClientMetadataError(`${field} has an invalid item`);
+      }
+    }
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      throw new InvalidClientMetadataError(`${field} is not supported`);
+    }
+  }
+}
+
+export function isKnownClientRedirect(redirectUri: string): boolean {
+  const url = new URL(redirectUri);
+  if ((url.protocol === "http:" || url.protocol === "https:") && LOOPBACK_HOSTS.has(url.hostname)) return true;
+  if (url.protocol !== "https:") return false;
+  return KNOWN_CLIENT_HOSTS.some((host) => url.hostname === host || url.hostname.endsWith(`.${host}`));
 }
 
 export class StoreClientsStore implements OAuthRegisteredClientsStore {
@@ -87,12 +141,11 @@ export class StoreClientsStore implements OAuthRegisteredClientsStore {
   }
 
   async registerClient(client: Omit<OAuthClientInformationFull, "client_id" | "client_id_issued_at">) {
-    if (!client.redirect_uris.length) throw new InvalidClientMetadataError("redirect_uris is required");
-    client.redirect_uris.forEach((uri) => validateRedirectUri(String(uri)));
+    validateClientMetadata(client as Record<string, unknown>);
     const full = client as OAuthClientInformationFull;
     full.client_id ??= randomUUID();
     full.client_id_issued_at ??= Math.floor(Date.now() / 1000);
-    await this.store.set(`client:${full.client_id}`, JSON.stringify(full), CLIENT_TTL);
+    await this.store.set(`client:${full.client_id}`, JSON.stringify(full), UNUSED_CLIENT_TTL);
     return full;
   }
 
@@ -106,6 +159,7 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
   readonly resourceUrl: URL;
   private readonly issuer: string;
   private readonly secret: Uint8Array;
+  private readonly encryptionKey: Buffer;
   private readonly secureCookies: boolean;
 
   constructor(private readonly options: OAuthOptions) {
@@ -113,13 +167,37 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
     this.issuer = options.publicUrl.replace(/\/+$/, "");
     this.resourceUrl = new URL("/mcp", options.publicUrl);
     this.secret = new TextEncoder().encode(options.tokenSecret);
+    this.encryptionKey = Buffer.from(hkdfSync("sha256", options.tokenSecret, "", "odds-api-mcp upstream refresh token", 32));
     this.secureCookies = new URL(options.publicUrl).protocol === "https:";
   }
 
   private checkResource(resource?: URL): void {
-    if (resource && resource.origin !== this.resourceUrl.origin) {
+    const comparable = (url: URL) => `${url.origin}${url.pathname.replace(/\/+$/, "")}${url.search}`;
+    if (resource && comparable(resource) !== comparable(this.resourceUrl)) {
       throw new InvalidTargetError("This authorization server only issues tokens for its own MCP endpoint");
     }
+  }
+
+  private encrypt(value: string): string {
+    const iv = randomBytes(12);
+    const cipher = createCipheriv("aes-256-gcm", this.encryptionKey, iv);
+    const data = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
+    return Buffer.concat([iv, cipher.getAuthTag(), data]).toString("base64url");
+  }
+
+  private decrypt(value: string): string {
+    const raw = Buffer.from(value, "base64url");
+    const decipher = createDecipheriv("aes-256-gcm", this.encryptionKey, raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
+  }
+
+  private sessionEnd(identity: Identity): number {
+    return identity.authTime + (identity.upstreamRefresh ? SESSION_MAX : SESSION_MAX_UNCHECKED);
+  }
+
+  private async revokeFamily(familyId: string | null): Promise<void> {
+    if (familyId) await this.options.store.del(`family:${familyId}`);
   }
 
   private cookieName(requestId: string): string {
@@ -155,14 +233,16 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
     this.setBrowserCookie(res, requestId, browserSecret, PENDING_TTL);
 
     const clientName = client.client_name || "An MCP client";
-    const returnHost = new URL(params.redirectUri).host;
+    const redirect = new URL(params.redirectUri);
+    const returnHost = redirect.host || `${redirect.protocol}//`;
+    const unverified = isKnownClientRedirect(params.redirectUri) ? "" : ' <span class="tag">unverified</span>';
     sendHtml(
       res,
       200,
       htmlPage(
         "Connect to Odds-API.io",
         `<h1>Connect to Odds-API.io</h1>
-<p><strong>${escapeHtml(clientName)}</strong> wants to read Odds-API.io sports odds data with your account.</p>
+<p><strong>${escapeHtml(clientName)}</strong>${unverified} wants to read Odds-API.io sports odds data with your account.</p>
 <p>After you sign in you will be sent back to <strong>${escapeHtml(returnHost)}</strong>. Only continue if you started this connection yourself.</p>
 <form method="post" action="/oauth/consent">
 <input type="hidden" name="request" value="${escapeHtml(requestId)}">
@@ -198,9 +278,10 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
 
   async handleCallback(req: Request, res: Response): Promise<void> {
     const requestId = typeof req.query.state === "string" ? req.query.state : "";
-    const raw = requestId ? await this.options.store.take(`pending:${requestId}`) : null;
+    const raw = requestId ? await this.options.store.get(`pending:${requestId}`) : null;
     const pending = raw ? (JSON.parse(raw) as PendingAuthorization) : null;
-    if (!pending || !pending.upstreamVerifier || !pending.nonce || !this.browserMatches(req, requestId, pending)) {
+    const usable = pending && pending.upstreamVerifier && pending.nonce && this.browserMatches(req, requestId, pending);
+    if (!pending || !usable || !(await this.options.store.take(`pending:${requestId}`))) {
       return sendError(res, 400, "This sign-in link has expired or was opened in another browser. Start the connection again from your app.");
     }
     this.setBrowserCookie(res, requestId, "", 0);
@@ -213,7 +294,7 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
 
     let user;
     try {
-      user = await this.options.upstream.exchangeCode(code, pending.upstreamVerifier, pending.nonce);
+      user = await this.options.upstream.exchangeCode(code, pending.upstreamVerifier!, pending.nonce!);
     } catch (error) {
       if (error instanceof UpstreamError) {
         console.error(`OAuth callback rejected: ${error.message}`);
@@ -230,6 +311,8 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
       scopes: pending.scopes,
       sub: user.sub,
       email: user.email,
+      authTime: Math.floor(Date.now() / 1000),
+      upstreamRefresh: user.refreshToken ? this.encrypt(user.refreshToken) : undefined,
     };
     await this.options.store.set(`code:${sha256(authorizationCode)}`, JSON.stringify(grant), CODE_TTL);
     console.error(`OAuth sign-in for ${mask(user.email)} via client ${mask(pending.clientId)}`);
@@ -237,12 +320,15 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
   }
 
   private async readCode(client: OAuthClientInformationFull, code: string, take: boolean): Promise<CodeGrant> {
-    const key = `code:${sha256(code)}`;
-    const raw = take ? await this.options.store.take(key) : await this.options.store.get(key);
+    const hash = sha256(code);
+    const raw = take ? await this.options.store.take(`code:${hash}`) : await this.options.store.get(`code:${hash}`);
     const grant = raw ? (JSON.parse(raw) as CodeGrant) : null;
-    if (!grant || grant.clientId !== client.client_id) {
+    if (!grant) {
+      // A code presented again after it was exchanged: revoke what it produced.
+      await this.revokeFamily(await this.options.store.take(`usedcode:${hash}`));
       throw new InvalidGrantError("Invalid or expired authorization code");
     }
+    if (grant.clientId !== client.client_id) throw new InvalidGrantError("Invalid or expired authorization code");
     return grant;
   }
 
@@ -262,7 +348,12 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
     if (redirectUri !== undefined && redirectUri !== grant.redirectUri) {
       throw new InvalidGrantError("redirect_uri does not match the authorization request");
     }
-    return this.issueTokens({ clientId: grant.clientId, sub: grant.sub, email: grant.email, scopes: grant.scopes });
+    const { redirectUri: _r, codeChallenge: _c, ...identity } = grant;
+    const familyId = randomToken();
+    const ttl = this.sessionEnd(identity) - Math.floor(Date.now() / 1000);
+    await this.options.store.set(`family:${familyId}`, "1", ttl);
+    await this.options.store.set(`usedcode:${sha256(authorizationCode)}`, familyId, USED_MARKER_TTL);
+    return this.issueTokens({ ...identity, familyId });
   }
 
   async exchangeRefreshToken(
@@ -272,67 +363,116 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
     resource?: URL,
   ): Promise<OAuthTokens> {
     this.checkResource(resource);
-    const raw = await this.options.store.take(`refresh:${sha256(refreshToken)}`);
-    const grant = raw ? (JSON.parse(raw) as Grant) : null;
-    if (!grant || grant.clientId !== client.client_id) {
+    const hash = sha256(refreshToken);
+    const raw = await this.options.store.take(`refresh:${hash}`);
+    if (!raw) {
+      // A rotated refresh token used again means it leaked: end the whole sign-in.
+      await this.revokeFamily(await this.options.store.get(`rotated:${hash}`));
       throw new InvalidGrantError("Invalid or expired refresh token");
     }
+    const grant = JSON.parse(raw) as Grant;
+    const now = Math.floor(Date.now() / 1000);
+    const end = this.sessionEnd(grant);
+    if (grant.clientId !== client.client_id || now >= end || !(await this.options.store.get(`family:${grant.familyId}`))) {
+      await this.revokeFamily(grant.familyId);
+      throw new InvalidGrantError("Invalid or expired refresh token");
+    }
+    await this.options.store.set(`rotated:${hash}`, grant.familyId, end - now);
     if (scopes?.some((scope) => !grant.scopes.includes(scope))) {
       throw new InvalidGrantError("Requested scopes exceed the original grant");
     }
-    await this.clientsStore.touch(client.client_id);
-    return this.issueTokens({ ...grant, scopes: scopes?.length ? scopes : grant.scopes });
+
+    let next: Grant = { ...grant, scopes: scopes?.length ? scopes : grant.scopes };
+    if (grant.upstreamRefresh) {
+      try {
+        const user = await this.options.upstream.refresh(this.decrypt(grant.upstreamRefresh), grant.sub);
+        next = { ...next, email: user.email, upstreamRefresh: this.encrypt(user.refreshToken ?? "") };
+      } catch (error) {
+        console.error(`Refresh rejected upstream for client ${mask(client.client_id)}: ${error instanceof Error ? error.message : "error"}`);
+        await this.revokeFamily(grant.familyId);
+        throw new InvalidGrantError("The sign-in is no longer valid; connect again");
+      }
+    }
+    return this.issueTokens(next);
   }
 
   private async issueTokens(grant: Grant): Promise<OAuthTokens> {
-    const accessToken = await new SignJWT({ email: grant.email, client_id: grant.clientId, scope: grant.scopes.join(" ") })
+    const now = Math.floor(Date.now() / 1000);
+    const remaining = this.sessionEnd(grant) - now;
+    const accessTtl = Math.min(ACCESS_TOKEN_TTL, remaining);
+    const accessToken = await new SignJWT({
+      email: grant.email,
+      client_id: grant.clientId,
+      scope: grant.scopes.join(" "),
+      fam: grant.familyId,
+    })
       .setProtectedHeader({ alg: "HS256", typ: "at+jwt" })
       .setIssuer(this.issuer)
       .setAudience(this.resourceUrl.href)
       .setSubject(grant.sub)
-      .setIssuedAt()
-      .setExpirationTime(`${ACCESS_TOKEN_TTL}s`)
+      .setIssuedAt(now)
+      .setExpirationTime(now + accessTtl)
       .setJti(randomUUID())
       .sign(this.secret);
     const refreshToken = randomToken();
-    await this.options.store.set(`refresh:${sha256(refreshToken)}`, JSON.stringify(grant), REFRESH_TOKEN_TTL);
+    await this.options.store.set(`refresh:${sha256(refreshToken)}`, JSON.stringify(grant), Math.min(REFRESH_TOKEN_TTL, remaining));
+    await this.clientsStore.touch(grant.clientId);
     return {
       access_token: accessToken,
       token_type: "Bearer",
-      expires_in: ACCESS_TOKEN_TTL,
+      expires_in: accessTtl,
       refresh_token: refreshToken,
       ...(grant.scopes.length ? { scope: grant.scopes.join(" ") } : {}),
     };
   }
 
+  private async verifyJwt(token: string) {
+    const { payload } = await jwtVerify(token, this.secret, {
+      issuer: this.issuer,
+      audience: this.resourceUrl.href,
+      algorithms: ["HS256"],
+    });
+    if (typeof payload.sub !== "string" || typeof payload.email !== "string" || typeof payload.fam !== "string") {
+      throw new Error("missing claims");
+    }
+    return payload as typeof payload & { sub: string; email: string; fam: string };
+  }
+
   async verifyAccessToken(token: string): Promise<AuthInfo> {
+    let payload;
     try {
-      const { payload } = await jwtVerify(token, this.secret, {
-        issuer: this.issuer,
-        audience: this.resourceUrl.href,
-        algorithms: ["HS256"],
-      });
-      if (typeof payload.sub !== "string" || typeof payload.email !== "string") {
-        throw new Error("missing claims");
-      }
-      return {
-        token,
-        clientId: String(payload.client_id ?? ""),
-        scopes: typeof payload.scope === "string" && payload.scope ? payload.scope.split(" ") : [],
-        expiresAt: payload.exp,
-        resource: this.resourceUrl,
-        extra: { sub: payload.sub, email: payload.email },
-      };
+      payload = await this.verifyJwt(token);
     } catch {
       throw new InvalidTokenError("Invalid or expired access token");
     }
+    if (!(await this.options.store.get(`family:${payload.fam}`))) {
+      throw new InvalidTokenError("The sign-in for this token was revoked");
+    }
+    return {
+      token,
+      clientId: String(payload.client_id ?? ""),
+      scopes: typeof payload.scope === "string" && payload.scope ? payload.scope.split(" ") : [],
+      expiresAt: payload.exp,
+      resource: this.resourceUrl,
+      extra: { sub: payload.sub, email: payload.email },
+    };
   }
 
   async revokeToken(client: OAuthClientInformationFull, request: OAuthTokenRevocationRequest): Promise<void> {
-    const key = `refresh:${sha256(request.token)}`;
-    const raw = await this.options.store.get(key);
-    if (raw && (JSON.parse(raw) as Grant).clientId === client.client_id) {
-      await this.options.store.del(key);
+    const raw = await this.options.store.get(`refresh:${sha256(request.token)}`);
+    if (raw) {
+      const grant = JSON.parse(raw) as Grant;
+      if (grant.clientId === client.client_id) {
+        await this.options.store.del(`refresh:${sha256(request.token)}`);
+        await this.revokeFamily(grant.familyId);
+      }
+      return;
+    }
+    try {
+      const payload = await this.verifyJwt(request.token);
+      if (payload.client_id === client.client_id) await this.revokeFamily(payload.fam);
+    } catch {
+      // Unknown tokens are ignored, as RFC 7009 asks.
     }
   }
 }

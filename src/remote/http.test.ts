@@ -16,6 +16,8 @@ const KINDE_CLIENT_SECRET = "kinde-secret";
 const LOOKUP_SECRET = "lookup-secret";
 const LOOKED_UP_KEY = "looked-up-key-0123456789abcdef";
 const CLIENT_REDIRECT = "https://client.example/callback";
+const RAW_KEY = "a".repeat(32) + "0123456789abcdef0123456789abcdef";
+const REJECTED_KEY = "f".repeat(64);
 
 const realFetch = globalThis.fetch;
 
@@ -38,13 +40,22 @@ interface FakeLogin {
   userinfo?: Record<string, unknown>;
 }
 
+interface FakeUser extends FakeLogin {
+  refuseRefresh?: boolean;
+}
+
 const kinde = {
   url: "",
   server: undefined as HttpServer | undefined,
   privateKey: undefined as CryptoKey | undefined,
-  // Kinde code -> the login it represents and what our server must present
-  codes: new Map<string, FakeLogin & { nonce: string; challenge: string }>(),
-  tokens: new Map<string, Record<string, unknown> | undefined>(),
+  // Kinde code -> the user it signs in and what our server must present
+  codes: new Map<string, { sub: string; nonce: string; challenge: string }>(),
+  users: new Map<string, FakeUser>(),
+  refreshTokens: new Map<string, string>(),
+  accessTokens: new Map<string, string>(),
+  issueRefreshTokens: true,
+  idTokenOnRefresh: true,
+  azp: undefined as string | undefined,
 };
 
 async function startFakeKinde() {
@@ -65,26 +76,51 @@ async function startFakeKinde() {
     res.json({ keys: [jwk] });
   });
   app.post("/oauth2/token", express.urlencoded({ extended: false }), async (req, res) => {
-    const entry = kinde.codes.get(req.body.code);
-    kinde.codes.delete(req.body.code);
-    const okClient = req.body.client_id === KINDE_CLIENT_ID && req.body.client_secret === KINDE_CLIENT_SECRET;
-    if (!entry || !okClient || s256(req.body.code_verifier ?? "") !== entry.challenge) {
-      res.status(400).json({ error: "invalid_grant" });
+    if (req.body.client_id !== KINDE_CLIENT_ID || req.body.client_secret !== KINDE_CLIENT_SECRET) {
+      res.status(401).json({ error: "invalid_client" });
       return;
     }
-    const idToken = await new SignJWT({ ...entry.claims, nonce: entry.nonce })
-      .setProtectedHeader({ alg: "RS256", kid: "k1" })
-      .setIssuer(kinde.url)
-      .setAudience([KINDE_CLIENT_ID])
-      .setIssuedAt()
-      .setExpirationTime("1h")
-      .sign(kinde.privateKey!);
-    const accessToken = b64url(randomBytes(16));
-    kinde.tokens.set(accessToken, entry.userinfo);
-    res.json({ id_token: idToken, access_token: accessToken, token_type: "bearer" });
+    let sub: string | undefined;
+    let nonce: string | undefined;
+    if (req.body.grant_type === "authorization_code") {
+      const entry = kinde.codes.get(req.body.code);
+      kinde.codes.delete(req.body.code);
+      if (!entry || s256(req.body.code_verifier ?? "") !== entry.challenge) {
+        res.status(400).json({ error: "invalid_grant" });
+        return;
+      }
+      sub = entry.sub;
+      nonce = entry.nonce;
+    } else if (req.body.grant_type === "refresh_token") {
+      sub = kinde.refreshTokens.get(req.body.refresh_token);
+      kinde.refreshTokens.delete(req.body.refresh_token);
+      if (!sub || kinde.users.get(sub)?.refuseRefresh) {
+        res.status(400).json({ error: "invalid_grant" });
+        return;
+      }
+    }
+    const user = kinde.users.get(sub!)!;
+    const body: Record<string, string> = { token_type: "bearer" };
+    if (req.body.grant_type === "authorization_code" || kinde.idTokenOnRefresh) {
+      body.id_token = await new SignJWT({ ...user.claims, ...(nonce ? { nonce } : {}), ...(kinde.azp ? { azp: kinde.azp } : {}) })
+        .setProtectedHeader({ alg: "RS256", kid: "k1" })
+        .setIssuer(kinde.url)
+        .setAudience([KINDE_CLIENT_ID])
+        .setIssuedAt()
+        .setExpirationTime("1h")
+        .sign(kinde.privateKey!);
+    }
+    body.access_token = b64url(randomBytes(16));
+    kinde.accessTokens.set(body.access_token, sub!);
+    if (kinde.issueRefreshTokens) {
+      body.refresh_token = b64url(randomBytes(16));
+      kinde.refreshTokens.set(body.refresh_token, sub!);
+    }
+    res.json(body);
   });
   app.get("/oauth2/v2/user_profile", (req, res) => {
-    const info = kinde.tokens.get((req.headers.authorization ?? "").replace(/^Bearer /, ""));
+    const sub = kinde.accessTokens.get((req.headers.authorization ?? "").replace(/^Bearer /, ""));
+    const info = sub ? kinde.users.get(sub)?.userinfo : undefined;
     if (!info) {
       res.status(401).end();
       return;
@@ -130,6 +166,9 @@ afterAll(async () => {
 });
 
 beforeEach(() => {
+  kinde.issueRefreshTokens = true;
+  kinde.idTokenOnRefresh = true;
+  kinde.azp = undefined;
   lookupCalls.length = 0;
   apiCalls.length = 0;
   lookupResponse = { apiKey: LOOKED_UP_KEY, plan: "pro" };
@@ -141,7 +180,7 @@ beforeEach(() => {
     }
     if (url.hostname === "api.odds-api.io") {
       apiCalls.push(url);
-      if (url.searchParams.get("apiKey") === "rejected-key-0123456789") {
+      if (url.searchParams.get("apiKey") === REJECTED_KEY) {
         return new Response(JSON.stringify({ error: "Invalid API key" }), { status: 401 });
       }
       return Response.json([{ name: "Football", slug: "football" }], { headers: { "x-ratelimit-remaining": "99" } });
@@ -218,13 +257,14 @@ async function signIn(options: FlowOptions) {
   const kindeUrl = new URL(toKinde.headers.get("location")!);
   expect(kindeUrl.origin + kindeUrl.pathname).toBe(`${kinde.url}/oauth2/auth`);
   expect(kindeUrl.searchParams.get("redirect_uri")).toBe(`${mcp.url}/oauth/callback`);
-  expect(kindeUrl.searchParams.get("scope")).toBe("openid email profile");
+  expect(kindeUrl.searchParams.get("scope")).toBe("openid email profile offline");
   expect(kindeUrl.searchParams.get("code_challenge_method")).toBe("S256");
 
   const kindeCode = b64url(randomBytes(12));
+  const claims = options.claims ?? VERIFIED_USER;
+  kinde.users.set(String(claims.sub), { claims: { ...claims }, userinfo: options.userinfo });
   kinde.codes.set(kindeCode, {
-    claims: options.claims ?? VERIFIED_USER,
-    userinfo: options.userinfo,
+    sub: String(claims.sub),
     nonce: kindeUrl.searchParams.get("nonce")!,
     challenge: kindeUrl.searchParams.get("code_challenge")!,
   });
@@ -257,6 +297,15 @@ async function fullFlow() {
   });
   expect(tokens.status).toBe(200);
   return { client, tokens: tokens.body };
+}
+
+async function mcpStatus(bearer: string) {
+  const res = await fetch(`${mcp.url}/mcp`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${bearer}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+  });
+  return res.status;
 }
 
 async function mcpClient(bearer: string) {
@@ -370,14 +419,74 @@ describe("OAuth flow", () => {
   });
 
   it("asks the user to reconnect when the looked-up key is rejected", async () => {
-    lookupResponse = { apiKey: "rejected-key-0123456789", plan: "pro" };
+    lookupResponse = { apiKey: REJECTED_KEY, plan: "pro" };
     const { tokens } = await fullFlow();
     const client = await mcpClient(tokens.access_token);
     const result = await client.callTool({ name: "get_sports", arguments: {} });
     const text = (result.content as Array<{ text: string }>)[0].text;
     expect(text).toContain("reconnect the Odds-API.io connector");
-    expect(text).not.toContain("rejected-key-0123456789");
+    expect(text).not.toContain(REJECTED_KEY);
     await client.close();
+  });
+
+  it("caps the size of client registrations", async () => {
+    const many = Array.from({ length: 11 }, (_, i) => `https://client.example/cb${i}`);
+    expect((await register({ redirect_uris: many })).status).toBe(400);
+    expect((await register({ redirect_uris: [`https://client.example/${"x".repeat(2100)}`] })).status).toBe(400);
+    expect((await register({ client_name: "n".repeat(101) })).status).toBe(400);
+    expect((await register({ client_uri: `https://client.example/${"x".repeat(2100)}` })).status).toBe(400);
+    expect((await register({ contacts: Array.from({ length: 11 }, (_, i) => `a${i}@example.com`) })).status).toBe(400);
+    expect((await register({ padding: "x".repeat(17_000) })).status).toBe(413);
+  });
+
+  it("accepts the redirect schemes of known desktop editors only", async () => {
+    for (const uri of ["cursor://anysphere.cursor-mcp/oauth/callback", "vscode://vscode.github-authentication/did-authenticate", "vscode-insiders://x/cb", "windsurf://x/cb"]) {
+      expect((await register({ redirect_uris: [uri] })).status).toBe(201);
+    }
+    expect((await register({ redirect_uris: ["javascript://x/%0aalert(1)"] })).status).toBe(400);
+  });
+
+  it("labels clients outside the known hosts as unverified", async () => {
+    const { body: unknown } = await register();
+    expect((await startAuthorization({ clientId: unknown.client_id, challenge: pkce().challenge })).html).toContain("unverified");
+    for (const uri of ["https://claude.ai/api/mcp/auth_callback", "https://chatgpt.com/connector_platform_oauth_redirect", "http://localhost:6274/cb"]) {
+      const { body: known } = await register({ redirect_uris: [uri] });
+      const { html } = await startAuthorization({ clientId: known.client_id, challenge: pkce().challenge, redirectUri: uri });
+      expect(html).not.toContain("unverified");
+    }
+  });
+
+  it("answers invalid_client to malformed Basic credentials", async () => {
+    const res = await token({ grant_type: "refresh_token", refresh_token: "x" }, { Authorization: `Basic ${Buffer.from("%E0%A4%A:x").toString("base64")}` });
+    expect(res.status).toBe(401);
+    expect(res.body.error).toBe("invalid_client");
+  });
+
+  it("does not trust email_verified from a profile with a different email", async () => {
+    const { body: client } = await register();
+    const back = await signIn({
+      clientId: client.client_id,
+      challenge: pkce().challenge,
+      claims: { sub: "kp_user4", email: "a@example.com" },
+      userinfo: { id: "kp_user4", email: "b@example.com", email_verified: true },
+    });
+    expect(back.status).toBe(403);
+  });
+
+  it("rejects an ID token issued to another authorized party", async () => {
+    kinde.azp = "someone-else";
+    const { body: client } = await register();
+    expect((await signIn({ clientId: client.client_id, challenge: pkce().challenge })).status).toBe(403);
+  });
+
+  it("keeps the pending sign-in when the callback comes from another browser", async () => {
+    const { body: client } = await register();
+    const { cookie, requestId } = await startAuthorization({ clientId: client.client_id, challenge: pkce().challenge });
+    const toKinde = await consent(requestId, cookie);
+    const state = new URL(toKinde.headers.get("location")!).searchParams.get("state");
+    const wrong = await fetch(`${mcp.url}/oauth/callback?code=x&state=${state}`, { redirect: "manual", headers: { Cookie: cookie.replace(/=.*/, "=forged") } });
+    expect(wrong.status).toBe(400);
+    expect(await store.get(`pending:${requestId}`)).not.toBeNull();
   });
 
   it("rejects a wrong PKCE verifier", async () => {
@@ -444,18 +553,130 @@ describe("OAuth flow", () => {
     expect((await register({ redirect_uris: ["http://127.0.0.1:8976/oauth/callback"] })).status).toBe(201);
   });
 
-  it("rotates refresh tokens and refuses the old one", async () => {
+  it("rotates refresh tokens, and reusing an old one revokes the whole sign-in", async () => {
     const { client, tokens } = await fullFlow();
-    const first = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id });
+    const refresh = (refresh_token: string) => token({ grant_type: "refresh_token", refresh_token, client_id: client.client_id });
+    const first = await refresh(tokens.refresh_token);
     expect(first.status).toBe(200);
     expect(first.body.refresh_token).not.toBe(tokens.refresh_token);
-    expect(first.body.access_token).toBeTruthy();
-
-    const reuse = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id });
-    expect(reuse.body.error).toBe("invalid_grant");
-
-    const second = await token({ grant_type: "refresh_token", refresh_token: first.body.refresh_token, client_id: client.client_id });
+    const second = await refresh(first.body.refresh_token);
     expect(second.status).toBe(200);
+    expect(await mcpStatus(second.body.access_token)).toBe(200);
+
+    expect((await refresh(tokens.refresh_token)).body.error).toBe("invalid_grant");
+    expect((await refresh(second.body.refresh_token)).body.error).toBe("invalid_grant");
+    expect(await mcpStatus(second.body.access_token)).toBe(401);
+  });
+
+  it("revokes the tokens of a code that is presented twice", async () => {
+    const { body: client } = await register();
+    const { verifier, challenge } = pkce();
+    const back = await signIn({ clientId: client.client_id, challenge });
+    const code = new URL(back.headers.get("location")!).searchParams.get("code")!;
+    const params = { grant_type: "authorization_code", code, code_verifier: verifier, client_id: client.client_id };
+    const issued = await token(params);
+    expect(await mcpStatus(issued.body.access_token)).toBe(200);
+    expect((await token(params)).body.error).toBe("invalid_grant");
+    expect(await mcpStatus(issued.body.access_token)).toBe(401);
+    const refresh = await token({ grant_type: "refresh_token", refresh_token: issued.body.refresh_token, client_id: client.client_id });
+    expect(refresh.body.error).toBe("invalid_grant");
+  });
+
+  it("re-reads the email from the provider on every refresh", async () => {
+    const { client, tokens } = await fullFlow();
+    kinde.users.get("kp_user1")!.claims.email = "renamed@example.com";
+    const next = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id });
+    expect(next.status).toBe(200);
+    const mcpc = await mcpClient(next.body.access_token);
+    await mcpc.callTool({ name: "get_sports", arguments: {} });
+    expect(lookupCalls.map((c) => c.email)).toEqual(["renamed@example.com"]);
+    await mcpc.close();
+  });
+
+  it("uses the userinfo endpoint on refresh when the provider sends no ID token", async () => {
+    const { client, tokens } = await fullFlow();
+    kinde.idTokenOnRefresh = false;
+    kinde.users.get("kp_user1")!.userinfo = { sub: "kp_user1", email: "user@example.com", email_verified: true };
+    const next = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id });
+    expect(next.status).toBe(200);
+  });
+
+  it("ends the sign-in when the email is no longer verified or the provider refuses the refresh", async () => {
+    const one = await fullFlow();
+    kinde.users.get("kp_user1")!.claims.email_verified = false;
+    const res = await token({ grant_type: "refresh_token", refresh_token: one.tokens.refresh_token, client_id: one.client.client_id });
+    expect(res.body.error).toBe("invalid_grant");
+    expect(await mcpStatus(one.tokens.access_token)).toBe(401);
+
+    const two = await fullFlow();
+    kinde.users.get("kp_user1")!.refuseRefresh = true;
+    const refused = await token({ grant_type: "refresh_token", refresh_token: two.tokens.refresh_token, client_id: two.client.client_id });
+    expect(refused.body.error).toBe("invalid_grant");
+    expect(await mcpStatus(two.tokens.access_token)).toBe(401);
+  });
+
+  it("ends a sign-in 90 days after it started, however often it is refreshed", async () => {
+    const { client, tokens } = await fullFlow();
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now");
+    try {
+      let refreshToken = tokens.refresh_token;
+      for (const day of [25, 50, 75]) {
+        clock.mockReturnValue(start + day * 86_400_000);
+        const res = await token({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: client.client_id });
+        expect(res.status).toBe(200);
+        refreshToken = res.body.refresh_token;
+      }
+      clock.mockReturnValue(start + 91 * 86_400_000);
+      const late = await token({ grant_type: "refresh_token", refresh_token: refreshToken, client_id: client.client_id });
+      expect(late.body.error).toBe("invalid_grant");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("limits a sign-in to 30 days when the provider gives no refresh token", async () => {
+    kinde.issueRefreshTokens = false;
+    const { client, tokens } = await fullFlow();
+    const start = Date.now();
+    const clock = vi.spyOn(Date, "now");
+    try {
+      clock.mockReturnValue(start + 25 * 86_400_000);
+      const res = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id });
+      expect(res.status).toBe(200);
+      clock.mockReturnValue(start + 31 * 86_400_000);
+      const late = await token({ grant_type: "refresh_token", refresh_token: res.body.refresh_token, client_id: client.client_id });
+      expect(late.body.error).toBe("invalid_grant");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("forgets clients that never finish a sign-in within a day", async () => {
+    const { body: client } = await register();
+    const clock = vi.spyOn(Date, "now");
+    try {
+      clock.mockReturnValue(Date.now() + 25 * 3_600_000);
+      const { page } = await startAuthorization({ clientId: client.client_id, challenge: pkce().challenge });
+      expect(page.status).toBe(400);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("refuses a resource other than the MCP endpoint", async () => {
+    const { body: client } = await register();
+    const authorize = new URL(`${mcp.url}/authorize`);
+    authorize.search = new URLSearchParams({
+      response_type: "code",
+      client_id: client.client_id,
+      redirect_uri: CLIENT_REDIRECT,
+      code_challenge: pkce().challenge,
+      code_challenge_method: "S256",
+      resource: `${mcp.url}/other`,
+    }).toString();
+    const res = await fetch(authorize, { redirect: "manual" });
+    expect(new URL(res.headers.get("location")!).searchParams.get("error")).toBe("invalid_target");
   });
 
   it("does not accept a refresh token from another client", async () => {
@@ -543,11 +764,11 @@ describe("OAuth flow", () => {
 
 describe("raw API key bearer", () => {
   it("passes a raw Odds-API.io key straight through", async () => {
-    const client = await mcpClient("raw-key-abcdef0123456789");
+    const client = await mcpClient(RAW_KEY);
     expect((await client.listTools()).tools).toHaveLength(36);
     const result = await client.callTool({ name: "get_sports", arguments: {} });
     expect(result.isError).toBeFalsy();
-    expect(apiCalls[0].searchParams.get("apiKey")).toBe("raw-key-abcdef0123456789");
+    expect(apiCalls[0].searchParams.get("apiKey")).toBe(RAW_KEY);
     expect(lookupCalls).toHaveLength(0);
 
     const usage = await client.callTool({ name: "get_usage", arguments: {} });
@@ -556,9 +777,31 @@ describe("raw API key bearer", () => {
     await client.close();
   });
 
+  it("never treats a refresh token or other opaque string as an API key", async () => {
+    const { tokens } = await fullFlow();
+    expect(await mcpStatus(tokens.refresh_token)).toBe(401);
+    expect(await mcpStatus("not-a-real-key-0123456789")).toBe(401);
+    expect(apiCalls).toHaveLength(0);
+  });
+
+  it("lists only the new tool names but still runs the former ones", async () => {
+    const client = await mcpClient(RAW_KEY);
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names).toContain("get_prices_above_fair");
+    expect(names.join(" ")).not.toMatch(/bet|arbitrage/);
+    const old = await client.callTool({ name: "get_value_bets", arguments: { bookmaker: "Bet365" } });
+    expect(old.isError).toBeFalsy();
+    expect(apiCalls[0].pathname).toBe("/v3/value-bets");
+    const prompts = (await client.listPrompts()).prompts.map((p) => p.name);
+    expect(prompts).toEqual(["compare_odds", "grade_selections", "golf_outrights"]);
+    const legacy = await client.getPrompt({ name: "settle_bets", arguments: { bets: "Arsenal ML" } });
+    expect(JSON.stringify(legacy.messages)).toContain("Arsenal ML");
+    await client.close();
+  });
+
   it("answers 405 to GET and DELETE because the server is stateless", async () => {
     for (const method of ["GET", "DELETE"]) {
-      const res = await fetch(`${mcp.url}/mcp`, { method, headers: { Authorization: "Bearer raw-key-abcdef0123456789" } });
+      const res = await fetch(`${mcp.url}/mcp`, { method, headers: { Authorization: `Bearer ${RAW_KEY}` } });
       expect(res.status).toBe(405);
     }
   });

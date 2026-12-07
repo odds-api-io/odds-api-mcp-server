@@ -13,6 +13,11 @@ function required(name: string): string {
   return value;
 }
 
+if (process.env.ODDS_API_KEY) {
+  console.error("Error: unset ODDS_API_KEY; the remote server uses each user's own key");
+  process.exit(1);
+}
+
 const publicUrl = required("PUBLIC_URL").replace(/\/+$/, "");
 const tokenSecret = required("MCP_TOKEN_SECRET");
 if (Buffer.byteLength(tokenSecret) < 32) {

@@ -158,6 +158,8 @@ The server is its own OAuth 2.1 authorization server and lets users sign in with
 
 ## Available Tools
 
+The former names `get_value_bets`, `get_arbitrage_bets` and `grade_bets` (and the `settle_bets` prompt) still work when called, but are no longer listed.
+
 ### Catalogue
 
 | Tool | Description |
@@ -193,8 +195,8 @@ The server is its own OAuth 2.1 authorization server and lets users sign in with
 
 | Tool | Description |
 |------|-------------|
-| `get_value_bets` | Prices above a fair-odds estimate for a bookmaker, by sport and league. `expectedValue` is bookmaker/fair x 100, so edge % = `expectedValue - 100` |
-| `get_arbitrage_bets` | Arbitrage across your bookmakers with `sport`, `league`, `markets`, `minProfit`, `allCombinations`. `profitMargin` is already a percentage |
+| `get_prices_above_fair` | Prices above a fair-odds estimate for a bookmaker, by sport and league. `expectedValue` is bookmaker/fair x 100, so the gap to fair in % = `expectedValue - 100` |
+| `get_price_gaps` | Cross-bookmaker price gaps across your bookmakers with `sport`, `league`, `markets`, `minProfit`, `allCombinations`. `profitMargin` is already a percentage |
 | `get_dropping_odds` | Biggest drops at sharp bookmakers by sport, league, market and time window |
 
 ### Historical and closing lines
@@ -211,7 +213,7 @@ The server is its own OAuth 2.1 authorization server and lets users sign in with
 | Tool | Description |
 |------|-------------|
 | `get_settlements` | Status, final score and `final` flag for up to 50 events |
-| `grade_bets` | Grade up to 50 bets as won, lost, void, half won, half lost, pending or ungradeable |
+| `grade_selections` | Grade up to 50 selections as won, lost, void, half won, half lost, pending or ungradeable |
 
 ### Same game parlays
 
@@ -261,7 +263,7 @@ Without the add-on the API answers 403 with a link to enable it; the server pass
 | Prompt | Description |
 |--------|-------------|
 | `compare_odds` | Find a match and compare prices across your bookmakers |
-| `settle_bets` | Grade a list of bets against final results |
+| `grade_selections` | Grade a list of selections against final results |
 | `golf_outrights` | Show golf tournament prices for a market |
 
 ## Resources

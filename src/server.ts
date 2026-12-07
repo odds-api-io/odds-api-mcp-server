@@ -801,7 +801,7 @@ const tools: ToolDefinition[] = [
   // ── Analysis ────────────────────────────────────────────────────
 
   {
-    name: "get_value_bets",
+    name: "get_prices_above_fair",
     title: "Prices above fair odds",
     description:
       "Prices at one bookmaker that are higher than a fair-odds estimate derived from market consensus, with expectedValue, the outcome side (betSide), the bookmaker's price and a link to its event page. Prematch, refreshed every few seconds. Filter by sport and league and use maxResults to keep the list short. expectedValue is bookmaker/fair x 100; the gap to fair in % = expectedValue - 100 (103.42 means 3.42% above the fair estimate, below 100 means below it). Never multiply it by 100. The fair price is a statistical estimate from market data, not a prediction.",
@@ -846,7 +846,7 @@ const tools: ToolDefinition[] = [
     },
   },
   {
-    name: "get_arbitrage_bets",
+    name: "get_price_gaps",
     title: "Cross-bookmaker price gaps",
     description:
       "Pricing inconsistencies across the named bookmakers: events where the best price for every outcome, taken across bookmakers, implies a combined probability under 100%. Prematch only, sorted by profitMargin (already a percentage after exchange fees: 2.48 means 2.48%, do not multiply by 100). Rows also carry the API's optimalStakes (proportional split) and maxStake (bookmaker limit) fields and links to each bookmaker's event page. Prices move fast, so present results as figures calculated at the quoted prices, never as guaranteed.",
@@ -1196,7 +1196,7 @@ const tools: ToolDefinition[] = [
     },
   },
   {
-    name: "grade_bets",
+    name: "grade_selections",
     title: "Grade selections against results",
     description:
       "Grade up to 50 market selections against final results: each is graded won, lost, void, half_won, half_lost, pending or ungradeable, with a reason, a final flag and the score it used. Describe each selection with the fields of an odds row from get_odds (market name as served, side, hdp, label). Football settles on 90 minutes. Re-send non-final selections at most once a minute. Read-only: it does not place or change anything. Paid plans.",
@@ -1599,14 +1599,14 @@ const prompts: PromptDefinition[] = [
       `Compare odds for ${match}. Use search_events to find the event id, get_selected_bookmakers for the bookmakers on my key and get_markets if you are unsure of market names. Then call get_odds with markets=${markets || "ML,Spread,Totals"} (or get_odds_summary for best and fair prices). Show the best price per outcome with the bookmaker and the time it was updated.`,
   },
   {
-    name: "settle_bets",
+    name: "grade_selections",
     title: "Grade selections",
     description: "Grade a list of market selections against final results",
     arguments: [
-      { name: "bets", description: "The selections, one per line (match, market, selection, line)", required: true },
+      { name: "selections", description: "The selections, one per line (match, market, selection, line)", required: true },
     ],
-    render: ({ bets }) =>
-      `Grade these selections:\n${bets}\n\nFind each event id with search_historical_events (finished) or search_events, check market names with get_markets, then call grade_bets once with all selections. Report won, lost, void, half_won, half_lost, pending or ungradeable per selection with the reason, and say which are not final yet.`,
+    render: ({ selections }) =>
+      `Grade these selections:\n${selections}\n\nFind each event id with search_historical_events (finished) or search_events, check market names with get_markets, then call grade_selections once with all selections. Report won, lost, void, half_won, half_lost, pending or ungradeable per selection with the reason, and say which are not final yet.`,
   },
   {
     name: "golf_outrights",
@@ -1635,6 +1635,15 @@ function readGuide(): string {
 
 const toolMap = new Map(tools.map((tool) => [tool.name, tool]));
 
+// Former names, still accepted by tools/call and prompts/get so existing setups keep working; never listed.
+const toolAliases: Record<string, string> = {
+  get_value_bets: "get_prices_above_fair",
+  get_arbitrage_bets: "get_price_gaps",
+  grade_bets: "grade_selections",
+};
+const promptAliases: Record<string, string> = { settle_bets: "grade_selections" };
+const promptArgumentAliases: Record<string, Record<string, string>> = { grade_selections: { bets: "selections" } };
+
 function createServer(): Server {
   const server = new Server(
     { name: SERVER_NAME, version: SERVER_VERSION },
@@ -1653,7 +1662,7 @@ function createServer(): Server {
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args } = request.params;
-    const tool = toolMap.get(name);
+    const tool = toolMap.get(toolAliases[name] ?? name);
 
     if (!tool) {
       return errorResponse(`Unknown tool: ${name}`);
@@ -1677,9 +1686,13 @@ function createServer(): Server {
   }));
 
   server.setRequestHandler(GetPromptRequestSchema, async (request) => {
-    const prompt = prompts.find((p) => p.name === request.params.name);
+    const promptName = promptAliases[request.params.name] ?? request.params.name;
+    const prompt = prompts.find((p) => p.name === promptName);
     if (!prompt) throw new Error(`Unknown prompt: ${request.params.name}`);
-    const args = (request.params.arguments ?? {}) as Record<string, string>;
+    const args = { ...(request.params.arguments ?? {}) } as Record<string, string>;
+    for (const [from, to] of Object.entries(promptArgumentAliases[promptName] ?? {})) {
+      if (args[to] === undefined && args[from] !== undefined) args[to] = args[from];
+    }
     for (const arg of prompt.arguments) {
       if (arg.required && !args[arg.name]) throw new Error(`Missing argument: ${arg.name}`);
     }
@@ -1756,6 +1769,8 @@ export {
   setApiBaseUrl,
   tools,
   toolMap,
+  toolAliases,
+  promptAliases,
   prompts,
   apiRequest,
   jsonResponse,
