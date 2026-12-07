@@ -144,7 +144,7 @@ describe("Tool Registry", () => {
   });
 
   it("titles, descriptions and instructions read as odds data, not wagering", () => {
-    const wagering = /\bbets?\b|betting|wager|gambl|arbitrage|value bets?|sure bet|bet links?|\bedge\b|bet slip/i;
+    const wagering = /\bbets?\b|betting|wager|gambl|arbitrage|value bets?|sure bet|bet links?|\bedge\b|bet slip|parlay/i;
     for (const tool of tools) {
       expect(tool.title).not.toMatch(wagering);
       expect(tool.description).not.toMatch(wagering);
@@ -190,7 +190,7 @@ describe("Tool Registry", () => {
 
   it("uses the canonical base URL and version", () => {
     expect(API_BASE_URL).toBe("https://api.odds-api.io/v3");
-    expect(SERVER_VERSION).toBe("1.9.3");
+    expect(SERVER_VERSION).toBe("1.10.0");
   });
 
   it("has no duplicate tool names", () => {

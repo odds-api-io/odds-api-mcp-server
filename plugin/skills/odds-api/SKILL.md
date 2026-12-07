@@ -1,6 +1,6 @@
 ---
 name: odds-api
-description: Use the Odds-API.io MCP server to answer questions about sports odds data: odds, events, results, prices above fair odds, cross-bookmaker price gaps, dropping odds, closing lines, result grading, same game parlay pricing and golf outrights. Covers which tool to call first, how to keep responses small, quotas and error handling.
+description: Use the Odds-API.io MCP server to answer questions about sports odds data: odds, events, results, prices above fair odds, cross-bookmaker price gaps, dropping odds, closing lines, result grading, same-game combination pricing and golf outrights. Covers which tool to call first, how to keep responses small, quotas and error handling.
 ---
 
 # Odds-API.io agent guide
@@ -31,7 +31,7 @@ The `odds-api` MCP server wraps the Odds-API.io v3 REST API: odds from 500+ book
 | Prices above fair odds / cross-bookmaker price gaps / steam | `get_prices_above_fair`, `get_price_gaps`, `get_dropping_odds` |
 | Closing line value, backtests | `get_closing_lines` (up to 10 leagues, 366 days, 100 events per page) |
 | How did a selection grade? | `get_settlements`, `grade_selections` (up to 50 at once) |
-| Same game parlay price | `list_sgp_bookmakers` then `get_sgp_legs` then `quote_sgp` (2-10 legs, one pre-match event; included in all paid plans) |
+| Same-game combination price | `list_sgp_bookmakers` then `get_sgp_legs` then `quote_sgp` (2-10 legs, one pre-match event; included in all paid plans) |
 | Golf outrights | `list_outrights` then `get_outright_odds` / `get_outright_results` (Outrights add-on) |
 | Polymarket / Kalshi ids | `get_mappings` |
 | Requests left this hour | `get_usage` |
