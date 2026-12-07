@@ -13,7 +13,7 @@ import {
 // ── Constants ────────────────────────────────────────────────────────────────
 
 const SERVER_NAME = "odds-api-mcp";
-const SERVER_VERSION = "1.9.3";
+const SERVER_VERSION = "1.10.0";
 const API_BASE_URL = "https://api.odds-api.io/v3";
 let apiBaseUrl = API_BASE_URL;
 const DOCS_BASE_URL = "https://docs.odds-api.io";
@@ -29,7 +29,7 @@ Call order:
 4. get_odds / get_multi_odds with bookmakers AND markets. Always pass markets: without it every market from every bookmaker comes back and responses get very large.
 5. Bookmakers must be in the key's selection: check get_selected_bookmakers.
 
-For same game parlays: list_sgp_bookmakers -> get_sgp_legs -> quote_sgp. Pass legId values from get_sgp_legs that are eligible at every bookmaker you quote, never two sides of one line; each bookmaker answers on its own, so read every status and nextAction.
+For same-game combinations: list_sgp_bookmakers -> get_sgp_legs -> quote_sgp. Pass legId values from get_sgp_legs that are eligible at every bookmaker you quote, never two sides of one line; each bookmaker answers on its own, so read every status and nextAction.
 
 Keep responses small: use markets, fields and maxResults/limit arguments. get_odds_summary gives best/average/fair prices per line in one compact response.
 Errors: a 403 means the plan or add-on does not include the endpoint; tell the user the message (it names what to enable) and do not retry. A 429 means the hourly limit is spent until the reset time it gives; do not retry before then. get_usage shows the remaining requests.
@@ -1249,13 +1249,13 @@ const tools: ToolDefinition[] = [
     },
   },
 
-  // ── Same game parlays ───────────────────────────────────────────
+  // ── Same-game combinations ──────────────────────────────────────
 
   {
     name: "list_sgp_bookmakers",
-    title: "List same game parlay bookmakers",
+    title: "List bookmakers with same-game combination pricing",
     description:
-      "List the bookmakers that quote same game parlays right now (the list grows; never assume a fixed set): name, sports, maxLegs, jurisdiction (the region the price applies to) and status (live, paused or degraded). Prefer bookmakers whose status is live; degraded means the status could not be checked and quotes may still work; paused means quotes are temporarily unavailable. Call this first, then get_sgp_legs. Included in all paid plans.",
+      "List the bookmakers that quote same-game combinations right now (the list grows; never assume a fixed set): name, sports, maxLegs, jurisdiction (the region the price applies to) and status (live, paused or degraded). Prefer bookmakers whose status is live; degraded means the status could not be checked and quotes may still work; paused means quotes are temporarily unavailable. Call this first, then get_sgp_legs. Included in all paid plans.",
     annotations: READ_ONLY,
     inputSchema: {
       type: "object",
@@ -1271,9 +1271,9 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "get_sgp_legs",
-    title: "Get same game parlay legs",
+    title: "Get selections for same-game combination pricing",
     description:
-      "List the legs of one pre-match event that can go into a same game parlay. Each leg has a copy-pasteable legId, market, hdp, label, side and, per bookmaker, eligible (can be combined there), price and updatedAt. Pass the legId values to quote_sgp; never build a legId by hand. The response also has bookmakers: one entry per requested bookmaker, in request order, with status ok, leg_unavailable, unsupported or temporarily_unavailable. When it is not ok, every leg reads eligible false at that bookmaker and nextAction says what to do: retry_later (call get_sgp_legs again after retryAfter seconds) or choose_other_bookmaker; leave that bookmaker out of quote_sgp. Pick legs that are eligible at every bookmaker you will quote, and never two sides of one line (for example ML home and ML away, or over and under the same total): the API rejects that with a 400. Page with limit (default 200, max 1000) and skip while hasMore is true. Use markets to keep the response small. Included in all paid plans.",
+      "List the legs of one pre-match event that can go into a same-game combination. Each leg has a copy-pasteable legId, market, hdp, label, side and, per bookmaker, eligible (can be combined there), price and updatedAt. Pass the legId values to quote_sgp; never build a legId by hand. The response also has bookmakers: one entry per requested bookmaker, in request order, with status ok, leg_unavailable, unsupported or temporarily_unavailable. When it is not ok, every leg reads eligible false at that bookmaker and nextAction says what to do: retry_later (call get_sgp_legs again after retryAfter seconds) or choose_other_bookmaker; leave that bookmaker out of quote_sgp. Pick legs that are eligible at every bookmaker you will quote, and never two sides of one line (for example ML home and ML away, or over and under the same total): the API rejects that with a 400. Page with limit (default 200, max 1000) and skip while hasMore is true. Use markets to keep the response small. Included in all paid plans.",
     annotations: READ_ONLY,
     inputSchema: {
       type: "object",
@@ -1299,9 +1299,9 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "quote_sgp",
-    title: "Quote a same game parlay",
+    title: "Price quote for a same-game combination",
     description:
-      "Prices one same game parlay (2-10 legs from one pre-match event) at each requested bookmaker, using the bookmaker's own parlay price. Call get_sgp_legs first and pass its legId values; do not invent legs. Each bookmaker returns a status: ok (price, legsMultiplied, priceAdjustmentPct, links), not_combinable, leg_unavailable, suspended, unsupported, timeout or temporarily_unavailable, plus retryable, nextAction and reason. Branch on status and nextAction: change_legs (the legs do not combine there, replace one), remove_leg (drop the legs in legIds, or the combination exceeds that bookmaker's maxLegs), refresh_legs (call get_sgp_legs again, the line may have moved), retry, retry_later (wait retryAfter seconds when set) or choose_other_bookmaker. reason is a readable sentence to show the user; its wording can change, so never branch on it (on ok the only reason is redundant_leg, with the ignored legs in legIds). Never retry a result whose retryable is false. One bookmaker failing does not fail the request. A quote can take up to 8 seconds; at most 2 run at once per account. Read-only: it returns a price and places nothing. Included in all paid plans.",
+      "Returns a price quote for combining 2-10 selections (legs) from one pre-match event at each requested bookmaker, using the bookmaker's own combination price. Call get_sgp_legs first and pass its legId values; do not invent legs. Each bookmaker returns a status: ok (price, legsMultiplied, priceAdjustmentPct, links), not_combinable, leg_unavailable, suspended, unsupported, timeout or temporarily_unavailable, plus retryable, nextAction and reason. Branch on status and nextAction: change_legs (the legs do not combine there, replace one), remove_leg (drop the legs in legIds, or the combination exceeds that bookmaker's maxLegs), refresh_legs (call get_sgp_legs again, the line may have moved), retry, retry_later (wait retryAfter seconds when set) or choose_other_bookmaker. reason is a readable sentence to show the user; its wording can change, so never branch on it (on ok the only reason is redundant_leg, with the ignored legs in legIds). Never retry a result whose retryable is false. One bookmaker failing does not fail the request. A quote can take up to 8 seconds; at most 2 run at once per account. Read-only: it returns a price and places nothing. Included in all paid plans.",
     annotations: READ_ONLY,
     inputSchema: {
       type: "object",

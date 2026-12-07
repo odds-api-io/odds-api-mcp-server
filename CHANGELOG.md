@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.10.0 (2026-12-07)
 
+- Hosted connector at `https://mcp.odds-api.io/mcp`: sign in with your Odds-API.io account from Claude, ChatGPT, Cursor, VS Code and other clients that support remote MCP servers. Listed in `server.json` as a `streamable-http` remote. Setup: https://docs.odds-api.io/mcp-connector.
 - Remote mode: `node dist/http.js` serves the tools over Streamable HTTP at `/mcp` with OAuth 2.1 (dynamic client registration, PKCE, refresh token rotation) and sign-in through an upstream OpenID Connect provider. A raw API key also works as a bearer token. The stdio server is unchanged.
 - Renamed tools: `get_value_bets` is now `get_prices_above_fair`, `get_arbitrage_bets` is `get_price_gaps` and `grade_bets` is `grade_selections`; the `settle_bets` prompt is `grade_selections` and its `bets` argument is `selections`. The old names still work when called but are no longer listed. Titles and descriptions now describe the data neutrally (prices above fair odds, cross-bookmaker price gaps, grading selections). Arguments are unchanged.
+- Same-game parlay tools keep their names (`list_sgp_bookmakers`, `get_sgp_legs`, `quote_sgp`) but are now described as same-game combination pricing: price quotes for combining selections from one event. They return a price and place nothing.
 
 ## 1.9.3 (2026-11-29)
 

@@ -2,7 +2,7 @@
 
 [![npm version](https://img.shields.io/npm/v/odds-api-mcp-server)](https://www.npmjs.com/package/odds-api-mcp-server) [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) [![Glama MCP server](https://glama.ai/mcp/servers/odds-api-io/odds-api-mcp-server/badge)](https://glama.ai/mcp/servers/odds-api-io/odds-api-mcp-server)
 
-MCP server for the [Odds-API.io](https://odds-api.io) sports betting odds API. It gives Claude, Cursor, VS Code and other AI agents live and pre-match odds from [500+ bookmakers](https://odds-api.io/sportsbooks#coverage) across 37 sports, plus odds summaries, closing lines, bet settlement, same game parlays, golf outrights, value bets, arbitrage and dropping odds.
+MCP server for the [Odds-API.io](https://odds-api.io) sports betting odds API. It gives Claude, Cursor, VS Code and other AI agents live and pre-match odds from [500+ bookmakers](https://odds-api.io/sportsbooks#coverage) across 37 sports, plus odds summaries, closing lines, bet settlement, same-game combinations, golf outrights, value bets, arbitrage and dropping odds.
 
 ## Quickstart
 
@@ -16,6 +16,21 @@ MCP server for the [Odds-API.io](https://odds-api.io) sports betting odds API. I
 3. Ask: "Show me upcoming Premier League matches with Bet365 odds."
 
 Setup for Claude Desktop, Cursor and VS Code is below.
+
+## Hosted connector
+
+No install needed: connect any client that supports remote MCP servers to
+
+```
+https://mcp.odds-api.io/mcp
+```
+
+and sign in with your Odds-API.io account when asked. The connector uses the API key of the account you sign in with, so you need a paid plan. Setup steps for a Claude custom connector, ChatGPT, Cursor and VS Code are at [docs.odds-api.io/mcp-connector](https://docs.odds-api.io/mcp-connector).
+
+- **Cursor** (`~/.cursor/mcp.json`): `{ "mcpServers": { "odds-api": { "url": "https://mcp.odds-api.io/mcp" } } }`
+- **VS Code** (`.vscode/mcp.json`): `{ "servers": { "odds-api": { "type": "http", "url": "https://mcp.odds-api.io/mcp" } } }`
+
+Clients without OAuth support can send the API key as `Authorization: Bearer <your-api-key>` instead.
 
 ## Get an API key
 
@@ -31,7 +46,7 @@ The server needs an Odds-API.io API key from a paid plan. Pick a plan at [odds-a
 
 ## Features
 
-- **36 tools covering every public Odds-API.io v3 REST endpoint**: sports, markets, events, odds, odds summaries, line movements, value bets, arbitrage, dropping odds, historical events and odds, closing lines, bet settlement, same game parlays, golf outrights, participants, bookmaker id mappings and request quota. The WebSocket stream and the participant logo image are not tools; use the REST equivalents.
+- **36 tools covering every public Odds-API.io v3 REST endpoint**: sports, markets, events, odds, odds summaries, line movements, value bets, arbitrage, dropping odds, historical events and odds, closing lines, bet settlement, same-game combinations, golf outrights, participants, bookmaker id mappings and request quota. The WebSocket stream and the participant logo image are not tools; use the REST equivalents.
 - **Built for agents**: every tool says what to call first, what plan or add-on it needs and what it returns. Read tools carry `readOnlyHint`; only `select_bookmakers` and `clear_selected_bookmakers` change anything.
 - **Small responses**: compact JSON, a `markets` filter on every odds tool (market names per sport: [odds-api.io/markets](https://odds-api.io/markets)), and `fields` / `maxResults` on list tools.
 - **Clear errors**: a 403 (missing plan or add-on) or 429 (hourly limit) comes back with the API's own message and an instruction not to retry blindly.
@@ -215,14 +230,14 @@ The former names `get_value_bets`, `get_arbitrage_bets` and `grade_bets` (and th
 | `get_settlements` | Status, final score and `final` flag for up to 50 events |
 | `grade_selections` | Grade up to 50 selections as won, lost, void, half won, half lost, pending or ungradeable |
 
-### Same game parlays
+### Same-game combinations
 
-Included in all paid plans. `list_sgp_bookmakers` (`GET /v3/sgp/bookmakers`) returns the bookmakers that quote same game parlays right now; more are being added.
+Included in all paid plans. `list_sgp_bookmakers` (`GET /v3/sgp/bookmakers`) returns the bookmakers that quote same-game combinations right now; more are being added.
 
 | Tool | Description |
 |------|-------------|
-| `list_sgp_bookmakers` | Bookmakers that can quote same game parlays, with sports, max legs and status |
-| `get_sgp_legs` | Legs of one pre-match event that can go into a parlay, with `legId`, per-bookmaker eligibility and whether each bookmaker could be checked |
+| `list_sgp_bookmakers` | Bookmakers that can quote same-game combinations, with sports, max legs and status |
+| `get_sgp_legs` | Legs of one pre-match event that can go into a combination, with `legId`, per-bookmaker eligibility and whether each bookmaker could be checked |
 | `quote_sgp` | Each bookmaker's price for 2 to 10 legs, with status, next action and betslip links |
 
 ### Outrights (golf)
