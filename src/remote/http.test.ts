@@ -553,7 +553,7 @@ describe("OAuth flow", () => {
     expect((await register({ redirect_uris: ["http://127.0.0.1:8976/oauth/callback"] })).status).toBe(201);
   });
 
-  it("rotates refresh tokens, and reusing an old one revokes the whole sign-in", async () => {
+  it("rotates refresh tokens, and reusing an old one after the grace window revokes the whole sign-in", async () => {
     const { client, tokens } = await fullFlow();
     const refresh = (refresh_token: string) => token({ grant_type: "refresh_token", refresh_token, client_id: client.client_id });
     const first = await refresh(tokens.refresh_token);
@@ -563,9 +563,47 @@ describe("OAuth flow", () => {
     expect(second.status).toBe(200);
     expect(await mcpStatus(second.body.access_token)).toBe(200);
 
-    expect((await refresh(tokens.refresh_token)).body.error).toBe("invalid_grant");
-    expect((await refresh(second.body.refresh_token)).body.error).toBe("invalid_grant");
-    expect(await mcpStatus(second.body.access_token)).toBe(401);
+    const clock = vi.spyOn(Date, "now");
+    try {
+      clock.mockReturnValue(Date.now() + 61_000);
+      expect((await refresh(tokens.refresh_token)).body.error).toBe("invalid_grant");
+      expect((await refresh(second.body.refresh_token)).body.error).toBe("invalid_grant");
+      expect(await mcpStatus(second.body.access_token)).toBe(401);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("gives a retried refresh from the same client the same successor within 60 seconds", async () => {
+    const { client, tokens } = await fullFlow();
+    const refresh = (refresh_token: string) => token({ grant_type: "refresh_token", refresh_token, client_id: client.client_id });
+    const first = await refresh(tokens.refresh_token);
+    const retry = await refresh(tokens.refresh_token);
+    expect(retry.status).toBe(200);
+    expect(retry.body).toEqual(first.body);
+    expect(await mcpStatus(first.body.access_token)).toBe(200);
+    expect((await refresh(first.body.refresh_token)).status).toBe(200);
+  });
+
+  it("gives racing refreshes from the same client one successor", async () => {
+    const { client, tokens } = await fullFlow();
+    const params = { grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id };
+    const [a, b] = await Promise.all([token(params), token(params)]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    expect(a.body.refresh_token).toBe(b.body.refresh_token);
+    expect(await mcpStatus(a.body.access_token)).toBe(200);
+  });
+
+  it("revokes the sign-in when another client presents a rotated refresh token, even within 60 seconds", async () => {
+    const { client, tokens } = await fullFlow();
+    const { body: other } = await register();
+    const first = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id });
+    const stolen = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: other.client_id });
+    expect(stolen.body.error).toBe("invalid_grant");
+    expect(await mcpStatus(first.body.access_token)).toBe(401);
+    const next = await token({ grant_type: "refresh_token", refresh_token: first.body.refresh_token, client_id: client.client_id });
+    expect(next.body.error).toBe("invalid_grant");
   });
 
   it("revokes the tokens of a code that is presented twice", async () => {

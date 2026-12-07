@@ -29,6 +29,9 @@ export const SESSION_MAX_UNCHECKED = 30 * DAY;
 const CLIENT_TTL = 180 * DAY;
 const UNUSED_CLIENT_TTL = DAY;
 const USED_MARKER_TTL = DAY;
+// Clients sometimes retry or race a refresh; within this window the same client gets the same successor tokens.
+export const REFRESH_REUSE_GRACE = 60;
+const SUCCESSOR_WAIT_MS = 5_000;
 const PENDING_TTL = 10 * 60;
 const CODE_TTL = 5 * 60;
 
@@ -69,6 +72,12 @@ interface CodeGrant extends Identity {
 
 interface Grant extends Identity {
   familyId: string;
+}
+
+interface Rotation {
+  familyId: string;
+  clientId: string;
+  at: number;
 }
 
 export interface OAuthOptions {
@@ -366,8 +375,8 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
     const hash = sha256(refreshToken);
     const raw = await this.options.store.take(`refresh:${hash}`);
     if (!raw) {
-      // A rotated refresh token used again means it leaked: end the whole sign-in.
-      await this.revokeFamily(await this.options.store.get(`rotated:${hash}`));
+      const replay = await this.replayRotation(client, hash);
+      if (replay) return replay;
       throw new InvalidGrantError("Invalid or expired refresh token");
     }
     const grant = JSON.parse(raw) as Grant;
@@ -377,7 +386,8 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
       await this.revokeFamily(grant.familyId);
       throw new InvalidGrantError("Invalid or expired refresh token");
     }
-    await this.options.store.set(`rotated:${hash}`, grant.familyId, end - now);
+    const rotation: Rotation = { familyId: grant.familyId, clientId: client.client_id, at: now };
+    await this.options.store.set(`rotated:${hash}`, JSON.stringify(rotation), end - now);
     if (scopes?.some((scope) => !grant.scopes.includes(scope))) {
       throw new InvalidGrantError("Requested scopes exceed the original grant");
     }
@@ -393,7 +403,37 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
         throw new InvalidGrantError("The sign-in is no longer valid; connect again");
       }
     }
-    return this.issueTokens(next);
+    const tokens = await this.issueTokens(next);
+    await this.options.store.set(`successor:${hash}`, this.encrypt(JSON.stringify(tokens)), REFRESH_REUSE_GRACE);
+    return tokens;
+  }
+
+  // A rotated refresh token presented again: the same client within the grace window gets the
+  // successor it was already issued; anything else means the token leaked and ends the sign-in.
+  private async replayRotation(client: OAuthClientInformationFull, hash: string): Promise<OAuthTokens | undefined> {
+    let raw = await this.options.store.get(`rotated:${hash}`);
+    if (!raw) {
+      // A racing request may have taken the token but not yet recorded the rotation.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      raw = await this.options.store.get(`rotated:${hash}`);
+    }
+    if (!raw) return undefined;
+    const rotation = JSON.parse(raw) as Rotation;
+    const withinGrace = Math.floor(Date.now() / 1000) - rotation.at <= REFRESH_REUSE_GRACE;
+    if (rotation.clientId === client.client_id && withinGrace) {
+      const deadline = Date.now() + SUCCESSOR_WAIT_MS;
+      do {
+        const successor = await this.options.store.get(`successor:${hash}`);
+        if (successor && (await this.options.store.get(`family:${rotation.familyId}`))) {
+          return JSON.parse(this.decrypt(successor)) as OAuthTokens;
+        }
+        if (!(await this.options.store.get(`family:${rotation.familyId}`))) return undefined;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      } while (Date.now() < deadline);
+      return undefined;
+    }
+    await this.revokeFamily(rotation.familyId);
+    return undefined;
   }
 
   private async issueTokens(grant: Grant): Promise<OAuthTokens> {
