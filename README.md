@@ -34,7 +34,7 @@ Clients without OAuth support can send the API key as `Authorization: Bearer <yo
 
 ## Get an API key
 
-The server needs an Odds-API.io API key from a paid plan. Pick a plan at [odds-api.io/pricing](https://odds-api.io/pricing?ref=npm), then pass the key as the `ODDS_API_KEY` environment variable.
+The server needs an Odds-API.io API key from a paid plan. Choose a plan at [odds-api.io/pricing](https://odds-api.io/pricing?ref=npm), then pass the key as the `ODDS_API_KEY` environment variable.
 
 ## Documentation
 
@@ -213,9 +213,9 @@ The former names `get_value_bets`, `get_arbitrage_bets` and `grade_bets` (and th
 
 | Tool | Description |
 |------|-------------|
-| `get_prices_above_fair` | Prices above a fair-odds estimate for a bookmaker, by sport and league. `expectedValue` is bookmaker/fair x 100, so the gap to fair in % = `expectedValue - 100` |
-| `get_price_gaps` | Cross-bookmaker price gaps across your bookmakers with `sport`, `league`, `markets`, `minProfit`, `allCombinations`. `profitMargin` is already a percentage |
-| `get_dropping_odds` | Biggest drops at sharp bookmakers by sport, league, market and time window |
+| `get_prices_above_fair` | Prices above a fair-odds estimate for a bookmaker, by sport and league. The ratio field `expectedValue` is price/fair x 100, so the gap to fair in % = `expectedValue - 100` |
+| `get_price_gaps` | Cross-bookmaker price gaps where the combined implied probability is under 100%, filtered by `sport`, `league`, `markets`, minimum gap size and `allCombinations`. The gap size is already a percentage |
+| `get_dropping_odds` | Biggest drops at market-leading bookmakers by sport, league, market and time window |
 
 ### Historical and closing lines
 

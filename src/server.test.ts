@@ -156,6 +156,29 @@ describe("Tool Registry", () => {
     expect(SERVER_INSTRUCTIONS).not.toMatch(wagering);
   });
 
+  it("every text a reviewer reads is free of wagering vocabulary", () => {
+    const flagged =
+      /\b(stakes?|optimalStakes|maxStake|wager\w*|bets?|betting|betSide|sharp|punters?|bookies?|profit\w*|edges?|tips?|picks?|parlays?|arbitrage|gambl\w*)\b/i;
+    const texts: string[] = [SERVER_INSTRUCTIONS];
+    const walk = (schema: { properties?: Record<string, unknown>; items?: unknown }) => {
+      for (const value of Object.values(schema.properties ?? {})) {
+        const prop = value as { description?: string; properties?: Record<string, unknown>; items?: unknown };
+        if (prop.description) texts.push(prop.description);
+        walk(prop);
+        if (prop.items) walk(prop.items as typeof prop);
+      }
+    };
+    for (const tool of tools) {
+      texts.push(tool.title, tool.description);
+      walk(tool.inputSchema);
+    }
+    for (const prompt of prompts) {
+      texts.push(prompt.title, prompt.description, prompt.render(Object.fromEntries(prompt.arguments.map((a) => [a.name, "x"]))));
+      for (const arg of prompt.arguments) texts.push(arg.description);
+    }
+    for (const text of texts) expect(text).not.toMatch(flagged);
+  });
+
   it("tool, prompt and argument names avoid wagering words", () => {
     const wageringName = /bet|wager|gambl|arbitrage/i;
     for (const tool of tools) {
@@ -190,7 +213,7 @@ describe("Tool Registry", () => {
 
   it("uses the canonical base URL and version", () => {
     expect(API_BASE_URL).toBe("https://api.odds-api.io/v3");
-    expect(SERVER_VERSION).toBe("1.10.0");
+    expect(SERVER_VERSION).toBe("1.10.1");
   });
 
   it("has no duplicate tool names", () => {
@@ -589,8 +612,8 @@ describe("Tool Handlers", () => {
   });
 
   it("value-bet and arbitrage descriptions state the units", () => {
-    expect(toolMap.get("get_prices_above_fair")!.description).toContain("expectedValue is bookmaker/fair x 100; the gap to fair in % = expectedValue - 100");
-    expect(toolMap.get("get_price_gaps")!.description).toContain("profitMargin (already a percentage");
+    expect(toolMap.get("get_prices_above_fair")!.description).toContain("The gap to fair in % = expectedValue - 100");
+    expect(toolMap.get("get_price_gaps")!.description).toContain("that field is already a percentage: 2.48 means 2.48%, do not multiply by 100");
   });
 
   it("get_prices_above_fair sends includeEventDetails only when true", async () => {
