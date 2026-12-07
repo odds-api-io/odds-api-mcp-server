@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Remote mode: `node dist/http.js` serves the tools over Streamable HTTP at `/mcp` with OAuth 2.1 (dynamic client registration, PKCE, refresh token rotation) and sign-in through an upstream OpenID Connect provider. A raw API key also works as a bearer token. The stdio server is unchanged.
+- Renamed tools: `get_value_bets` is now `get_prices_above_fair`, `get_arbitrage_bets` is `get_price_gaps` and `grade_bets` is `grade_selections`; the `settle_bets` prompt is `grade_selections` and its `bets` argument is `selections`. The old names still work when called but are no longer listed. Titles and descriptions now describe the data neutrally (prices above fair odds, cross-bookmaker price gaps, grading selections). Arguments are unchanged.
+
 ## 1.9.3 (2026-11-29)
 
 - Claude Code plugin: install with `/plugin install odds-api --marketplace odds-api-io/odds-api-mcp-server`. It lives in `plugin/`, runs a bundled server instead of downloading it with `npx`, and asks for the API key when enabled.

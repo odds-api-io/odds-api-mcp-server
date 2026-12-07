@@ -29,6 +29,8 @@ vi.mock("@modelcontextprotocol/sdk/types.js", () => ({
 import {
   tools,
   toolMap,
+  toolAliases,
+  promptAliases,
   prompts,
   apiRequest,
   jsonResponse,
@@ -39,8 +41,9 @@ import {
   getLastRateLimit,
   resetRateLimit,
   SERVER_VERSION,
+  SERVER_INSTRUCTIONS,
   API_BASE_URL,
-} from "./index.js";
+} from "./server.js";
 
 // ── Test Helpers ─────────────────────────────────────────────────────────────
 
@@ -88,12 +91,12 @@ describe("Tool Registry", () => {
     "get_historical_odds",
     "get_closing_lines",
     "get_settlements",
-    "grade_bets",
+    "grade_selections",
     "list_sgp_bookmakers",
     "get_sgp_legs",
     "quote_sgp",
-    "get_value_bets",
-    "get_arbitrage_bets",
+    "get_prices_above_fair",
+    "get_price_gaps",
     "list_outrights",
     "get_outright_odds",
     "get_outright_results",
@@ -140,8 +143,46 @@ describe("Tool Registry", () => {
     }
   });
 
+  it("titles, descriptions and instructions read as odds data, not wagering", () => {
+    const wagering = /\bbets?\b|betting|wager|gambl|arbitrage|value bets?|sure bet|bet links?|\bedge\b|bet slip/i;
+    for (const tool of tools) {
+      expect(tool.title).not.toMatch(wagering);
+      expect(tool.description).not.toMatch(wagering);
+    }
+    for (const prompt of prompts) {
+      expect(prompt.title).not.toMatch(wagering);
+      expect(prompt.description).not.toMatch(wagering);
+    }
+    expect(SERVER_INSTRUCTIONS).not.toMatch(wagering);
+  });
+
+  it("tool, prompt and argument names avoid wagering words", () => {
+    const wageringName = /bet|wager|gambl|arbitrage/i;
+    for (const tool of tools) {
+      expect(tool.name).not.toMatch(wageringName);
+      for (const prop of Object.keys(tool.inputSchema.properties)) expect(prop).not.toMatch(wageringName);
+    }
+    for (const prompt of prompts) {
+      expect(prompt.name).not.toMatch(wageringName);
+      for (const arg of prompt.arguments) expect(arg.name).not.toMatch(wageringName);
+    }
+  });
+
+  it("keeps the former tool and prompt names as aliases of listed ones", () => {
+    expect(toolAliases).toEqual({
+      get_value_bets: "get_prices_above_fair",
+      get_arbitrage_bets: "get_price_gaps",
+      grade_bets: "grade_selections",
+    });
+    for (const [alias, target] of Object.entries(toolAliases)) {
+      expect(toolMap.has(target)).toBe(true);
+      expect(toolMap.has(alias)).toBe(false);
+    }
+    expect(promptAliases).toEqual({ settle_bets: "grade_selections" });
+  });
+
   it("odds tools offer a markets filter", () => {
-    for (const name of ["get_odds", "get_multi_odds", "get_historical_odds", "get_odds_summary", "get_arbitrage_bets"]) {
+    for (const name of ["get_odds", "get_multi_odds", "get_historical_odds", "get_odds_summary", "get_price_gaps"]) {
       expect(toolMap.get(name)!.inputSchema.properties).toHaveProperty("markets");
     }
     expect(toolMap.get("get_odds")!.description).toMatch(/Always pass markets/);
@@ -218,12 +259,12 @@ describe("Tool Schemas - Required Parameters", () => {
     ["get_historical_odds", ["eventId", "bookmakers"]],
     ["get_closing_lines", ["sport", "leagues", "from", "to", "markets", "bookmakers"]],
     ["get_settlements", ["eventIds"]],
-    ["grade_bets", ["selections"]],
+    ["grade_selections", ["selections"]],
     ["list_sgp_bookmakers", []],
     ["get_sgp_legs", ["eventId", "bookmakers"]],
     ["quote_sgp", ["eventId", "bookmakers", "legs"]],
-    ["get_value_bets", ["bookmaker"]],
-    ["get_arbitrage_bets", ["bookmakers"]],
+    ["get_prices_above_fair", ["bookmaker"]],
+    ["get_price_gaps", ["bookmakers"]],
     ["get_participants", ["sport"]],
     ["list_outrights", ["sport"]],
     ["get_outright_odds", ["id", "bookmakers"]],
@@ -470,12 +511,12 @@ describe("Tool Handlers", () => {
     expect(calledUrl.searchParams.has("all")).toBe(false);
   });
 
-  it("grade_bets posts the selections as a JSON body", async () => {
+  it("grade_selections posts the selections as a JSON body", async () => {
     const fetchMock = mockFetchJson({ grades: [] });
     globalThis.fetch = fetchMock;
 
     const selections = [{ ref: "bet-1", eventId: 123, market: "Spread", hdp: -0.75, side: "home" }];
-    await toolMap.get("grade_bets")!.handler({ selections });
+    await toolMap.get("grade_selections")!.handler({ selections });
 
     const [calledUrl, init] = fetchMock.mock.calls[0];
     expect(new URL(calledUrl).pathname.endsWith("/settlements/grade")).toBe(true);
@@ -548,36 +589,36 @@ describe("Tool Handlers", () => {
   });
 
   it("value-bet and arbitrage descriptions state the units", () => {
-    expect(toolMap.get("get_value_bets")!.description).toContain("expectedValue is bookmaker/fair x 100; edge % = expectedValue - 100");
-    expect(toolMap.get("get_arbitrage_bets")!.description).toContain("profitMargin (already a percentage");
+    expect(toolMap.get("get_prices_above_fair")!.description).toContain("expectedValue is bookmaker/fair x 100; the gap to fair in % = expectedValue - 100");
+    expect(toolMap.get("get_price_gaps")!.description).toContain("profitMargin (already a percentage");
   });
 
-  it("get_value_bets sends includeEventDetails only when true", async () => {
+  it("get_prices_above_fair sends includeEventDetails only when true", async () => {
     const fetchMock = mockFetchJson([]);
     globalThis.fetch = fetchMock;
 
-    await toolMap.get("get_value_bets")!.handler({ bookmaker: "Bet365", includeEventDetails: true });
+    await toolMap.get("get_prices_above_fair")!.handler({ bookmaker: "Bet365", includeEventDetails: true });
     const url1 = new URL(fetchMock.mock.calls[0][0]);
     expect(url1.searchParams.get("includeEventDetails")).toBe("true");
 
-    await toolMap.get("get_value_bets")!.handler({ bookmaker: "Bet365", includeEventDetails: false });
+    await toolMap.get("get_prices_above_fair")!.handler({ bookmaker: "Bet365", includeEventDetails: false });
     const url2 = new URL(fetchMock.mock.calls[1][0]);
     expect(url2.searchParams.has("includeEventDetails")).toBe(false);
 
-    await toolMap.get("get_value_bets")!.handler({ bookmaker: "Bet365" });
+    await toolMap.get("get_prices_above_fair")!.handler({ bookmaker: "Bet365" });
     const url3 = new URL(fetchMock.mock.calls[2][0]);
     expect(url3.searchParams.has("includeEventDetails")).toBe(false);
   });
 
-  it("get_arbitrage_bets sends includeEventDetails only when true", async () => {
+  it("get_price_gaps sends includeEventDetails only when true", async () => {
     const fetchMock = mockFetchJson([]);
     globalThis.fetch = fetchMock;
 
-    await toolMap.get("get_arbitrage_bets")!.handler({ bookmakers: "Bet365,SingBet", includeEventDetails: true });
+    await toolMap.get("get_price_gaps")!.handler({ bookmakers: "Bet365,SingBet", includeEventDetails: true });
     const url = new URL(fetchMock.mock.calls[0][0]);
     expect(url.searchParams.get("includeEventDetails")).toBe("true");
 
-    await toolMap.get("get_arbitrage_bets")!.handler({ bookmakers: "Bet365,SingBet" });
+    await toolMap.get("get_price_gaps")!.handler({ bookmakers: "Bet365,SingBet" });
     const url2 = new URL(fetchMock.mock.calls[1][0]);
     expect(url2.searchParams.has("includeEventDetails")).toBe(false);
   });
@@ -904,19 +945,19 @@ describe("v3 surface tools", () => {
     expect(urlOf(fetchMock).searchParams.get("status")).toBe("live");
   });
 
-  it("get_value_bets passes sport and league", async () => {
+  it("get_prices_above_fair passes sport and league", async () => {
     const fetchMock = mockFetchJson([]);
     globalThis.fetch = fetchMock;
-    await toolMap.get("get_value_bets")!.handler({ bookmaker: "Bet365", sport: "baseball", league: "usa-mlb" });
+    await toolMap.get("get_prices_above_fair")!.handler({ bookmaker: "Bet365", sport: "baseball", league: "usa-mlb" });
     const url = urlOf(fetchMock);
     expect(url.searchParams.get("sport")).toBe("baseball");
     expect(url.searchParams.get("league")).toBe("usa-mlb");
   });
 
-  it("get_arbitrage_bets passes the newer filters", async () => {
+  it("get_price_gaps passes the newer filters", async () => {
     const fetchMock = mockFetchJson([]);
     globalThis.fetch = fetchMock;
-    await toolMap.get("get_arbitrage_bets")!.handler({
+    await toolMap.get("get_price_gaps")!.handler({
       bookmakers: "Bet365,SingBet",
       sport: "football",
       league: "england-premier-league",
@@ -1096,8 +1137,8 @@ describe("v3 surface tools", () => {
     expect(JSON.parse(result.content[0].text)).toMatchObject({ remaining: 4999, source: expect.stringContaining("get_sports") });
   });
 
-  it("grade_bets accepts label-only selections", () => {
-    const items = (toolMap.get("grade_bets")!.inputSchema.properties.selections as { items: { required: string[] } }).items;
+  it("grade_selections accepts label-only selections", () => {
+    const items = (toolMap.get("grade_selections")!.inputSchema.properties.selections as { items: { required: string[] } }).items;
     expect(items.required).toEqual(["eventId", "market"]);
   });
 });
@@ -1126,8 +1167,8 @@ describe("Response shaping", () => {
 });
 
 describe("Prompts", () => {
-  it("defines compare_odds, settle_bets and golf_outrights", () => {
-    expect(prompts.map((p) => p.name)).toEqual(["compare_odds", "settle_bets", "golf_outrights"]);
+  it("defines compare_odds, grade_selections and golf_outrights", () => {
+    expect(prompts.map((p) => p.name)).toEqual(["compare_odds", "grade_selections", "golf_outrights"]);
   });
 
   it("golf_outrights points at the outrights tools", () => {

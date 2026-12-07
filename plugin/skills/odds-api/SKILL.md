@@ -1,6 +1,6 @@
 ---
 name: odds-api
-description: Use the Odds-API.io MCP server to answer questions about sports betting odds, events, results, value bets, arbitrage, dropping odds, closing lines, bet settlement, same game parlays and golf outrights. Covers which tool to call first, how to keep responses small, quotas and error handling.
+description: Use the Odds-API.io MCP server to answer questions about sports odds data: odds, events, results, prices above fair odds, cross-bookmaker price gaps, dropping odds, closing lines, result grading, same game parlay pricing and golf outrights. Covers which tool to call first, how to keep responses small, quotas and error handling.
 ---
 
 # Odds-API.io agent guide
@@ -28,9 +28,9 @@ The `odds-api` MCP server wraps the Odds-API.io v3 REST API: odds from 500+ book
 |---|---|
 | Best / average / fair price | `get_odds_summary` (Growth plan and above; lower plans get `demo: true` sample data, say so) |
 | Line history for one book | `get_odds_movements` (prematch; a 404 lists what does exist) |
-| Value bets / arbitrage / steam | `get_value_bets`, `get_arbitrage_bets`, `get_dropping_odds` |
+| Prices above fair odds / cross-bookmaker price gaps / steam | `get_prices_above_fair`, `get_price_gaps`, `get_dropping_odds` |
 | Closing line value, backtests | `get_closing_lines` (up to 10 leagues, 366 days, 100 events per page) |
-| Did my bet win? | `get_settlements`, `grade_bets` (up to 50 at once) |
+| How did a selection grade? | `get_settlements`, `grade_selections` (up to 50 at once) |
 | Same game parlay price | `list_sgp_bookmakers` then `get_sgp_legs` then `quote_sgp` (2-10 legs, one pre-match event; included in all paid plans) |
 | Golf outrights | `list_outrights` then `get_outright_odds` / `get_outright_results` (Outrights add-on) |
 | Polymarket / Kalshi ids | `get_mappings` |
@@ -51,5 +51,5 @@ Prematch odds change every few seconds to minutes; catalogue data (sports, leagu
 
 - Name the bookmaker and when the price was updated (`updatedAt`).
 - Odds are decimal strings. Score periods use `p1..pN`, `ft`, `ot`, `ap` (older keys `period1`, `overtime`, `penalties`, `fulltime` stop on 12 November 2026).
-- Value bets: `expectedValue` is bookmaker/fair x 100; edge % = `expectedValue - 100` (103.42 is a 3.42% edge, below 100 is a negative edge). Arbitrage: `profitMargin` is already a percentage (2.48 means 2.48%).
-- Prices and expected value are market data, not predictions. Present arbitrage as a calculated margin at the quoted prices: prices move and bookmakers can limit or void bets.
+- `get_prices_above_fair`: `expectedValue` is bookmaker/fair x 100; the gap to fair in % = `expectedValue - 100` (103.42 means 3.42% above the fair estimate, below 100 means below it). `get_price_gaps`: `profitMargin` is already a percentage (2.48 means 2.48%).
+- Prices and fair-odds estimates are market data, not predictions. Present price gaps as figures calculated at the quoted prices: prices move quickly.

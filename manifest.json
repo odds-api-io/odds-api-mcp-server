@@ -107,12 +107,12 @@
       "description": "Odds changed since a timestamp, for the markets you name"
     },
     {
-      "name": "get_value_bets",
+      "name": "get_prices_above_fair",
       "description": "Find prices above a fair-odds estimate"
     },
     {
-      "name": "get_arbitrage_bets",
-      "description": "Find arbitrage opportunities across bookmakers"
+      "name": "get_price_gaps",
+      "description": "Find price gaps across bookmakers"
     },
     {
       "name": "get_dropping_odds",
@@ -139,8 +139,8 @@
       "description": "Status, final score and final flag for up to 50 events"
     },
     {
-      "name": "grade_bets",
-      "description": "Settle bets as won, lost, void, half won or half lost"
+      "name": "grade_selections",
+      "description": "Grade selections as won, lost, void, half won or half lost"
     },
     {
       "name": "list_sgp_bookmakers",
