@@ -39,8 +39,9 @@ import {
   getLastRateLimit,
   resetRateLimit,
   SERVER_VERSION,
+  SERVER_INSTRUCTIONS,
   API_BASE_URL,
-} from "./index.js";
+} from "./server.js";
 
 // ── Test Helpers ─────────────────────────────────────────────────────────────
 
@@ -138,6 +139,19 @@ describe("Tool Registry", () => {
     for (const tool of tools) {
       expect(tool.description).not.toMatch(/risk-free|risk free|free tier|free plan|\u2014/i);
     }
+  });
+
+  it("titles, descriptions and instructions read as odds data, not wagering", () => {
+    const wagering = /\bbets?\b|betting|wager|gambl|arbitrage|value bets?|sure bet|bet links?|\bedge\b|bet slip/i;
+    for (const tool of tools) {
+      expect(tool.title).not.toMatch(wagering);
+      expect(tool.description).not.toMatch(wagering);
+    }
+    for (const prompt of prompts) {
+      expect(prompt.title).not.toMatch(wagering);
+      expect(prompt.description).not.toMatch(wagering);
+    }
+    expect(SERVER_INSTRUCTIONS).not.toMatch(wagering);
   });
 
   it("odds tools offer a markets filter", () => {
@@ -548,7 +562,7 @@ describe("Tool Handlers", () => {
   });
 
   it("value-bet and arbitrage descriptions state the units", () => {
-    expect(toolMap.get("get_value_bets")!.description).toContain("expectedValue is bookmaker/fair x 100; edge % = expectedValue - 100");
+    expect(toolMap.get("get_value_bets")!.description).toContain("expectedValue is bookmaker/fair x 100; the gap to fair in % = expectedValue - 100");
     expect(toolMap.get("get_arbitrage_bets")!.description).toContain("profitMargin (already a percentage");
   });
 

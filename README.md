@@ -130,6 +130,32 @@ Then use `odds-api-mcp-server` as the command instead of `npx -y odds-api-mcp-se
 
 Requests go to `https://api.odds-api.io/v3`. Each tool call is one API request against your hourly limit (multi-event tools count as one).
 
+## Remote server (Streamable HTTP with OAuth)
+
+`node dist/http.js` runs the same tools as a remote MCP server for clients that connect over HTTP, such as Claude and ChatGPT connectors. It serves Streamable HTTP at `/mcp` in stateless mode (every request is independent, so instances scale horizontally without sticky sessions; `GET` and `DELETE` on `/mcp` answer 405, and responses are plain JSON rather than SSE streams).
+
+The server is its own OAuth 2.1 authorization server and lets users sign in with their Odds-API.io account through an upstream OpenID Connect provider:
+
+- Discovery: `/.well-known/oauth-protected-resource` (RFC 9728) and `/.well-known/oauth-authorization-server` (RFC 8414). A request to `/mcp` without a token gets a 401 with `WWW-Authenticate: Bearer resource_metadata=...`.
+- Dynamic client registration at `/register` (RFC 7591), `/authorize` (PKCE S256 required), `/token` (authorization code and refresh token grants) and `/revoke`. Redirect URIs must use https, except on localhost.
+- Access tokens are short-lived signed JWTs; refresh tokens are opaque, stored hashed and rotated on every use.
+- After sign-in the server looks up the user's Odds-API.io key by email and uses it for their tool calls. Users without a paid plan get a message pointing to [odds-api.io/pricing](https://odds-api.io/pricing?ref=mcp-connector).
+- Clients that do not do OAuth can send an Odds-API.io key directly as `Authorization: Bearer <api-key>`.
+
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `PUBLIC_URL` | Yes | Public base URL, e.g. `https://mcp.odds-api.io` |
+| `PORT` | No | Listen port (default 8080) |
+| `KINDE_ISSUER_URL` | Yes | Issuer URL of the upstream OpenID Connect provider |
+| `KINDE_CLIENT_ID`, `KINDE_CLIENT_SECRET` | Yes | Upstream client credentials; the redirect URI is `${PUBLIC_URL}/oauth/callback` |
+| `REDIS_URL` | Yes | Redis for clients, codes and refresh tokens (keys are prefixed `mcp:`); `rediss://` for TLS |
+| `REDIS_TLS_CA`, `REDIS_TLS_CERT`, `REDIS_TLS_KEY` | No | Paths to TLS files for Redis |
+| `MCP_TOKEN_SECRET` | Yes | Secret for signing access tokens, at least 32 bytes |
+| `KEY_LOOKUP_URL`, `KEY_LOOKUP_SECRET` | Yes | Endpoint that returns `{"apiKey": string \| null, "plan": string \| null}` for `?email=`, called with `Authorization: Bearer <secret>` |
+| `API_BASE_URL` | No | Odds-API.io base URL (default `https://api.odds-api.io/v3`) |
+
+`GET /healthz` is a liveness check and `GET /readyz` also checks Redis. The Docker image runs the stdio server by default; run `node dist/http.js` as the command for the remote server.
+
 ## Available Tools
 
 ### Catalogue

@@ -15,5 +15,7 @@ COPY --from=build /app/dist ./dist
 COPY LICENSE README.md CHANGELOG.md ./
 COPY skills ./skills
 USER node
-# Set ODDS_API_KEY at run time: docker run -i -e ODDS_API_KEY=... odds-api-mcp-server
-ENTRYPOINT ["node", "dist/index.js"]
+EXPOSE 8080
+# Local stdio server by default: docker run -i -e ODDS_API_KEY=... odds-api-mcp-server
+# Hosted Streamable HTTP server with OAuth: override the command with `node dist/http.js` (see README).
+CMD ["node", "dist/index.js"]

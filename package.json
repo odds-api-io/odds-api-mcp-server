@@ -11,6 +11,7 @@
     "build": "tsc",
     "build:plugin": "node scripts/build-plugin.mjs",
     "start": "node dist/index.js",
+    "start:http": "node dist/http.js",
     "dev": "ts-node src/index.ts",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -64,9 +65,15 @@
     "url": "https://github.com/odds-api-io/odds-api-mcp-server/issues"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "ioredis": "^5.11.1",
+    "jose": "^6.3.0"
   },
   "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
     "@types/node": "^20.10.0",
     "esbuild": "0.25.0",
     "ts-node": "^10.9.2",
@@ -80,6 +87,8 @@
   "files": [
     "dist/index.js",
     "dist/index.d.ts",
+    "dist/server.js",
+    "dist/server.d.ts",
     "README.md",
     "LICENSE",
     "server.json",
