@@ -9,6 +9,7 @@ import {
   InvalidGrantError,
   InvalidTargetError,
   InvalidTokenError,
+  ServerError,
 } from "@modelcontextprotocol/sdk/server/auth/errors.js";
 import type {
   OAuthClientInformationFull,
@@ -30,8 +31,10 @@ const CLIENT_TTL = 180 * DAY;
 const UNUSED_CLIENT_TTL = DAY;
 const USED_MARKER_TTL = DAY;
 // Clients sometimes retry or race a refresh; within this window the same client gets the same successor tokens.
-export const REFRESH_REUSE_GRACE = 60;
-const SUCCESSOR_WAIT_MS = 5_000;
+export const REFRESH_REUSE_GRACE = 30;
+// Longer than the upstream timeout, so a racing request outlasts the refresh it waits for.
+const SUCCESSOR_WAIT_MS = 8_000;
+const REFRESH_LOCK_TTL = 15;
 const PENDING_TTL = 10 * 60;
 const CODE_TTL = 5 * 60;
 
@@ -75,10 +78,18 @@ interface Grant extends Identity {
 }
 
 interface Rotation {
-  familyId: string;
   clientId: string;
-  at: number;
+  successor: string;
 }
+
+// Retryable: the client should try the refresh again later; nothing was revoked.
+class TemporarilyUnavailableError extends ServerError {
+  static errorCode = "temporarily_unavailable";
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const newFamilyId = () => randomBytes(16).toString("base64url");
+const familyOf = (refreshToken: string) => (/^[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/.test(refreshToken) ? refreshToken.slice(0, 22) : null);
 
 export interface OAuthOptions {
   publicUrl: string;
@@ -155,7 +166,17 @@ export class StoreClientsStore implements OAuthRegisteredClientsStore {
     full.client_id ??= randomUUID();
     full.client_id_issued_at ??= Math.floor(Date.now() / 1000);
     await this.store.set(`client:${full.client_id}`, JSON.stringify(full), UNUSED_CLIENT_TTL);
+    await this.store.incr(`registrations:${Math.floor(Date.now() / 3_600_000)}`, UNUSED_CLIENT_TTL + 3600);
     return full;
+  }
+
+  // Clients registered in the last 24 hours: an upper bound on clients that never got a token, which expire after a day.
+  async recentRegistrations(): Promise<number> {
+    const hour = Math.floor(Date.now() / 3_600_000);
+    const counts = await Promise.all(
+      Array.from({ length: 24 }, (_, i) => this.store.get(`registrations:${hour - i}`)),
+    );
+    return counts.reduce((sum, count) => sum + Number(count ?? 0), 0);
   }
 
   async touch(clientId: string): Promise<void> {
@@ -187,16 +208,18 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
     }
   }
 
-  private encrypt(value: string): string {
+  private encrypt(value: string, aad: string): string {
     const iv = randomBytes(12);
     const cipher = createCipheriv("aes-256-gcm", this.encryptionKey, iv);
+    cipher.setAAD(Buffer.from(aad));
     const data = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
     return Buffer.concat([iv, cipher.getAuthTag(), data]).toString("base64url");
   }
 
-  private decrypt(value: string): string {
+  private decrypt(value: string, aad: string): string {
     const raw = Buffer.from(value, "base64url");
     const decipher = createDecipheriv("aes-256-gcm", this.encryptionKey, raw.subarray(0, 12));
+    decipher.setAAD(Buffer.from(aad));
     decipher.setAuthTag(raw.subarray(12, 28));
     return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
   }
@@ -321,7 +344,7 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
       sub: user.sub,
       email: user.email,
       authTime: Math.floor(Date.now() / 1000),
-      upstreamRefresh: user.refreshToken ? this.encrypt(user.refreshToken) : undefined,
+      upstreamRefresh: user.refreshToken ? this.encrypt(user.refreshToken, user.sub) : undefined,
     };
     await this.options.store.set(`code:${sha256(authorizationCode)}`, JSON.stringify(grant), CODE_TTL);
     console.error(`OAuth sign-in for ${mask(user.email)} via client ${mask(pending.clientId)}`);
@@ -358,7 +381,7 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
       throw new InvalidGrantError("redirect_uri does not match the authorization request");
     }
     const { redirectUri: _r, codeChallenge: _c, ...identity } = grant;
-    const familyId = randomToken();
+    const familyId = newFamilyId();
     const ttl = this.sessionEnd(identity) - Math.floor(Date.now() / 1000);
     await this.options.store.set(`family:${familyId}`, "1", ttl);
     await this.options.store.set(`usedcode:${sha256(authorizationCode)}`, familyId, USED_MARKER_TTL);
@@ -372,68 +395,80 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
     resource?: URL,
   ): Promise<OAuthTokens> {
     this.checkResource(resource);
+    const familyId = familyOf(refreshToken);
+    if (!familyId) throw new InvalidGrantError("Invalid or expired refresh token");
     const hash = sha256(refreshToken);
-    const raw = await this.options.store.take(`refresh:${hash}`);
-    if (!raw) {
-      const replay = await this.replayRotation(client, hash);
-      if (replay) return replay;
-      throw new InvalidGrantError("Invalid or expired refresh token");
-    }
+
+    const raw = await this.options.store.get(`refresh:${hash}`);
+    if (!raw) return this.replayRotation(client, hash, familyId);
     const grant = JSON.parse(raw) as Grant;
     const now = Math.floor(Date.now() / 1000);
-    const end = this.sessionEnd(grant);
-    if (grant.clientId !== client.client_id || now >= end || !(await this.options.store.get(`family:${grant.familyId}`))) {
-      await this.revokeFamily(grant.familyId);
+    if (grant.clientId !== client.client_id || now >= this.sessionEnd(grant) || !(await this.options.store.get(`family:${familyId}`))) {
+      await this.revokeFamily(familyId);
       throw new InvalidGrantError("Invalid or expired refresh token");
     }
-    const rotation: Rotation = { familyId: grant.familyId, clientId: client.client_id, at: now };
-    await this.options.store.set(`rotated:${hash}`, JSON.stringify(rotation), end - now);
     if (scopes?.some((scope) => !grant.scopes.includes(scope))) {
       throw new InvalidGrantError("Requested scopes exceed the original grant");
     }
-
-    let next: Grant = { ...grant, scopes: scopes?.length ? scopes : grant.scopes };
-    if (grant.upstreamRefresh) {
-      try {
-        const user = await this.options.upstream.refresh(this.decrypt(grant.upstreamRefresh), grant.sub);
-        next = { ...next, email: user.email, upstreamRefresh: this.encrypt(user.refreshToken ?? "") };
-      } catch (error) {
-        console.error(`Refresh rejected upstream for client ${mask(client.client_id)}: ${error instanceof Error ? error.message : "error"}`);
-        await this.revokeFamily(grant.familyId);
-        throw new InvalidGrantError("The sign-in is no longer valid; connect again");
-      }
+    if (!(await this.options.store.setIfAbsent(`refreshing:${hash}`, client.client_id, REFRESH_LOCK_TTL))) {
+      return this.replayRotation(client, hash, familyId);
     }
-    const tokens = await this.issueTokens(next);
-    await this.options.store.set(`successor:${hash}`, this.encrypt(JSON.stringify(tokens)), REFRESH_REUSE_GRACE);
-    return tokens;
+
+    try {
+      let next: Grant = { ...grant, scopes: scopes?.length ? scopes : grant.scopes };
+      if (grant.upstreamRefresh) {
+        try {
+          const user = await this.options.upstream.refresh(this.decrypt(grant.upstreamRefresh, grant.sub), grant.sub, grant.email);
+          next = { ...next, email: user.email, upstreamRefresh: this.encrypt(user.refreshToken ?? "", grant.sub) };
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : "error";
+          if (error instanceof UpstreamError && error.definite) {
+            console.error(`Refresh refused upstream for client ${mask(client.client_id)}: ${reason}`);
+            await this.options.store.del(`refresh:${hash}`);
+            await this.revokeFamily(familyId);
+            throw new InvalidGrantError("The sign-in is no longer valid; connect again");
+          }
+          console.error(`Upstream unavailable during refresh for client ${mask(client.client_id)}: ${reason}`);
+          throw new TemporarilyUnavailableError("The sign-in provider is unavailable; try again shortly");
+        }
+      }
+      // Consume only now that the refresh has gone through; a lost race means another request already did.
+      if (!(await this.options.store.take(`refresh:${hash}`))) {
+        throw new InvalidGrantError("Invalid or expired refresh token");
+      }
+      const tokens = await this.issueTokens(next);
+      const rotation: Rotation = { clientId: client.client_id, successor: this.encrypt(JSON.stringify(tokens), hash) };
+      await this.options.store.set(`rotated:${hash}`, JSON.stringify(rotation), REFRESH_REUSE_GRACE);
+      return tokens;
+    } finally {
+      await this.options.store.del(`refreshing:${hash}`);
+    }
   }
 
-  // A rotated refresh token presented again: the same client within the grace window gets the
-  // successor it was already issued; anything else means the token leaked and ends the sign-in.
-  private async replayRotation(client: OAuthClientInformationFull, hash: string): Promise<OAuthTokens | undefined> {
-    let raw = await this.options.store.get(`rotated:${hash}`);
-    if (!raw) {
-      // A racing request may have taken the token but not yet recorded the rotation.
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      raw = await this.options.store.get(`rotated:${hash}`);
-    }
-    if (!raw) return undefined;
-    const rotation = JSON.parse(raw) as Rotation;
-    const withinGrace = Math.floor(Date.now() / 1000) - rotation.at <= REFRESH_REUSE_GRACE;
-    if (rotation.clientId === client.client_id && withinGrace) {
-      const deadline = Date.now() + SUCCESSOR_WAIT_MS;
-      do {
-        const successor = await this.options.store.get(`successor:${hash}`);
-        if (successor && (await this.options.store.get(`family:${rotation.familyId}`))) {
-          return JSON.parse(this.decrypt(successor)) as OAuthTokens;
+  // A refresh token that is no longer current. The same client, within the grace window or while its first
+  // request is still running, gets the successor it was issued; anything else means a leak and ends the sign-in.
+  private async replayRotation(client: OAuthClientInformationFull, hash: string, familyId: string): Promise<OAuthTokens> {
+    const deadline = Date.now() + SUCCESSOR_WAIT_MS;
+    for (;;) {
+      const raw = await this.options.store.get(`rotated:${hash}`);
+      if (raw) {
+        const rotation = JSON.parse(raw) as Rotation;
+        if (rotation.clientId === client.client_id && (await this.options.store.get(`family:${familyId}`))) {
+          return JSON.parse(this.decrypt(rotation.successor, hash)) as OAuthTokens;
         }
-        if (!(await this.options.store.get(`family:${rotation.familyId}`))) return undefined;
-        await new Promise((resolve) => setTimeout(resolve, 100));
-      } while (Date.now() < deadline);
-      return undefined;
+        break;
+      }
+      const inFlight = await this.options.store.get(`refreshing:${hash}`);
+      if (!inFlight || inFlight !== client.client_id) break;
+      if (Date.now() >= deadline) throw new TemporarilyUnavailableError("A refresh with this token is still running; try again");
+      await sleep(100);
     }
-    await this.revokeFamily(rotation.familyId);
-    return undefined;
+    if (await this.options.store.get(`refresh:${hash}`)) {
+      // The first request failed without consuming the token; let the client simply retry.
+      throw new TemporarilyUnavailableError("The sign-in provider is unavailable; try again shortly");
+    }
+    await this.revokeFamily(familyId);
+    throw new InvalidGrantError("Invalid or expired refresh token");
   }
 
   private async issueTokens(grant: Grant): Promise<OAuthTokens> {
@@ -454,7 +489,7 @@ export class OddsApiOAuthProvider implements OAuthServerProvider {
       .setExpirationTime(now + accessTtl)
       .setJti(randomUUID())
       .sign(this.secret);
-    const refreshToken = randomToken();
+    const refreshToken = `${grant.familyId}.${randomToken()}`;
     await this.options.store.set(`refresh:${sha256(refreshToken)}`, JSON.stringify(grant), Math.min(REFRESH_TOKEN_TTL, remaining));
     await this.clientsStore.touch(grant.clientId);
     return {

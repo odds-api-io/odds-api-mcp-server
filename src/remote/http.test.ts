@@ -56,6 +56,8 @@ const kinde = {
   issueRefreshTokens: true,
   idTokenOnRefresh: true,
   azp: undefined as string | undefined,
+  // HTTP statuses to answer the next refresh grants with, before behaving normally again
+  refreshOutages: [] as number[],
 };
 
 async function startFakeKinde() {
@@ -92,6 +94,11 @@ async function startFakeKinde() {
       sub = entry.sub;
       nonce = entry.nonce;
     } else if (req.body.grant_type === "refresh_token") {
+      const outage = kinde.refreshOutages.shift();
+      if (outage) {
+        res.status(outage).json({ error: "temporarily_unavailable" });
+        return;
+      }
       sub = kinde.refreshTokens.get(req.body.refresh_token);
       kinde.refreshTokens.delete(req.body.refresh_token);
       if (!sub || kinde.users.get(sub)?.refuseRefresh) {
@@ -169,6 +176,7 @@ beforeEach(() => {
   kinde.issueRefreshTokens = true;
   kinde.idTokenOnRefresh = true;
   kinde.azp = undefined;
+  kinde.refreshOutages = [];
   lookupCalls.length = 0;
   apiCalls.length = 0;
   lookupResponse = { apiKey: LOOKED_UP_KEY, plan: "pro" };
@@ -439,6 +447,20 @@ describe("OAuth flow", () => {
     expect((await register({ padding: "x".repeat(17_000) })).status).toBe(413);
   });
 
+  it("stops registering clients past the cap of recent registrations", async () => {
+    const bucket = `registrations:${Math.floor(Date.now() / 3_600_000)}`;
+    const before = await store.get(bucket);
+    await store.set(bucket, "50000", 3600);
+    try {
+      const res = await register();
+      expect(res.status).toBe(503);
+      expect(res.body.error).toBe("temporarily_unavailable");
+    } finally {
+      await store.set(bucket, before ?? "0", 3600);
+    }
+    expect((await register()).status).toBe(201);
+  });
+
   it("accepts the redirect schemes of known desktop editors only", async () => {
     for (const uri of ["cursor://anysphere.cursor-mcp/oauth/callback", "vscode://vscode.github-authentication/did-authenticate", "vscode-insiders://x/cb", "windsurf://x/cb"]) {
       expect((await register({ redirect_uris: [uri] })).status).toBe(201);
@@ -574,7 +596,7 @@ describe("OAuth flow", () => {
     }
   });
 
-  it("gives a retried refresh from the same client the same successor within 60 seconds", async () => {
+  it("gives a retried refresh from the same client the same successor within 30 seconds", async () => {
     const { client, tokens } = await fullFlow();
     const refresh = (refresh_token: string) => token({ grant_type: "refresh_token", refresh_token, client_id: client.client_id });
     const first = await refresh(tokens.refresh_token);
@@ -595,7 +617,7 @@ describe("OAuth flow", () => {
     expect(await mcpStatus(a.body.access_token)).toBe(200);
   });
 
-  it("revokes the sign-in when another client presents a rotated refresh token, even within 60 seconds", async () => {
+  it("revokes the sign-in when another client presents a rotated refresh token, even within 30 seconds", async () => {
     const { client, tokens } = await fullFlow();
     const { body: other } = await register();
     const first = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id });
@@ -604,6 +626,81 @@ describe("OAuth flow", () => {
     expect(await mcpStatus(first.body.access_token)).toBe(401);
     const next = await token({ grant_type: "refresh_token", refresh_token: first.body.refresh_token, client_id: client.client_id });
     expect(next.body.error).toBe("invalid_grant");
+  });
+
+  it("keeps the sign-in through a provider outage and refreshes once it recovers", async () => {
+    const { client, tokens } = await fullFlow();
+    const params = { grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id };
+    for (const status of [503, 429, 500]) {
+      kinde.refreshOutages = [status];
+      const down = await token(params);
+      expect(down.status).toBe(500);
+      expect(down.body.error).toBe("temporarily_unavailable");
+      expect(await mcpStatus(tokens.access_token)).toBe(200);
+    }
+    const recovered = await token(params);
+    expect(recovered.status).toBe(200);
+    expect(await mcpStatus(recovered.body.access_token)).toBe(200);
+    expect(await mcpStatus(tokens.access_token)).toBe(200);
+  });
+
+  it("keeps the sign-in when the provider cannot be reached at all", async () => {
+    const { client, tokens } = await fullFlow();
+    const fetchBefore = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.startsWith(kinde.url)) throw new TypeError("fetch failed");
+      return fetchBefore(input, init);
+    }) as typeof fetch;
+    const params = { grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id };
+    const down = await token(params);
+    globalThis.fetch = fetchBefore;
+    expect(down.body.error).toBe("temporarily_unavailable");
+    expect((await token(params)).status).toBe(200);
+  });
+
+  it("accepts a refresh without email_verified when the email is the one verified at sign-in", async () => {
+    const { client, tokens } = await fullFlow();
+    kinde.idTokenOnRefresh = false;
+    kinde.users.get("kp_user1")!.userinfo = { sub: "kp_user1", email: "user@example.com" };
+    const ok = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id });
+    expect(ok.status).toBe(200);
+
+    kinde.users.get("kp_user1")!.userinfo = { sub: "kp_user1", email: "user@example.com", email_verified: false };
+    const unverified = await token({ grant_type: "refresh_token", refresh_token: ok.body.refresh_token, client_id: client.client_id });
+    expect(unverified.body.error).toBe("invalid_grant");
+  });
+
+  it("ends the sign-in when the email changes without a verified flag", async () => {
+    const { client, tokens } = await fullFlow();
+    kinde.idTokenOnRefresh = false;
+    kinde.users.get("kp_user1")!.userinfo = { sub: "kp_user1", email: "other@example.com" };
+    const res = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id });
+    expect(res.body.error).toBe("invalid_grant");
+    expect(await mcpStatus(tokens.access_token)).toBe(401);
+  });
+
+  it("checks scopes before using up the refresh token", async () => {
+    const { client, tokens } = await fullFlow();
+    const wider = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id, scope: "admin" });
+    expect(wider.body.error).toBe("invalid_grant");
+    expect((await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id })).status).toBe(200);
+  });
+
+  it("puts the sign-in id in the refresh token and keeps rotation records only briefly", async () => {
+    const { client, tokens } = await fullFlow();
+    expect(tokens.refresh_token).toMatch(/^[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}$/);
+    const next = await token({ grant_type: "refresh_token", refresh_token: tokens.refresh_token, client_id: client.client_id });
+    expect(next.body.refresh_token.slice(0, 22)).toBe(tokens.refresh_token.slice(0, 22));
+    const rotated = `rotated:${createHash("sha256").update(tokens.refresh_token).digest("hex")}`;
+    expect(await store.get(rotated)).not.toBeNull();
+    const clock = vi.spyOn(Date, "now");
+    try {
+      clock.mockReturnValue(Date.now() + 31_000);
+      expect(await store.get(rotated)).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("revokes the tokens of a code that is presented twice", async () => {

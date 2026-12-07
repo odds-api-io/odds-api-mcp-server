@@ -21,6 +21,7 @@ export interface AppOptions {
   upstream: UpstreamIdentityProvider;
   keyLookup: KeyLookup;
   rateLimits?: boolean;
+  maxUnusedClients?: number;
 }
 
 const RESOURCE_NAME = "Odds-API.io sports odds data";
@@ -46,9 +47,9 @@ function clientIp(req: Request): string {
   return ipKeyGenerator((typeof header === "string" && header) || req.ip || "unknown");
 }
 
-function clientIdOrIp(req: Request): string {
+function clientIdAndIp(req: Request): string {
   const id = req.body?.client_id;
-  return typeof id === "string" && id ? `client:${id}` : clientIp(req);
+  return `${typeof id === "string" ? id : ""}|${clientIp(req)}`;
 }
 
 // The SDK's client authentication only reads the form body, so accept HTTP Basic too.
@@ -152,15 +153,26 @@ export function createApp(options: AppOptions): express.Express {
     cors(),
     express.urlencoded({ extended: false }),
     clientSecretBasic,
-    tokenHandler({ provider, rateLimit: limit(15 * 60_000, 6000, clientIdOrIp) }),
+    tokenHandler({ provider, rateLimit: limit(15 * 60_000, 6000, clientIdAndIp) }),
   );
+  const maxUnusedClients = options.maxUnusedClients ?? 50_000;
   app.use(
     "/register",
+    async (req, res, next) => {
+      if (req.method === "POST" && (await provider.clientsStore.recentRegistrations()) >= maxUnusedClients) {
+        res.status(503).set("Retry-After", "3600").json({
+          error: "temporarily_unavailable",
+          error_description: "Client registration is temporarily unavailable",
+        });
+        return;
+      }
+      next();
+    },
     express.json({ limit: "16kb" }),
     clientRegistrationHandler({
       clientsStore: provider.clientsStore,
       clientSecretExpirySeconds: 0,
-      rateLimit: limit(60 * 60_000, 20),
+      rateLimit: limit(60 * 60_000, 300),
     }),
   );
   app.use(
@@ -168,7 +180,7 @@ export function createApp(options: AppOptions): express.Express {
     cors(),
     express.urlencoded({ extended: false }),
     clientSecretBasic,
-    revocationHandler({ provider, rateLimit: limit(15 * 60_000, 1000, clientIdOrIp) }),
+    revocationHandler({ provider, rateLimit: limit(15 * 60_000, 1000, clientIdAndIp) }),
   );
 
   const bearerAuth = requireBearerAuth({

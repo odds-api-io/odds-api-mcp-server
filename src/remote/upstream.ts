@@ -26,10 +26,16 @@ export class UpstreamError extends Error {
   constructor(
     message: string,
     readonly userMessage = "Sign-in failed. Please try again.",
+    // True only when the provider definitely refused the user; outages and timeouts are not definite.
+    readonly definite = false,
   ) {
     super(message);
   }
 }
+
+const refused = (message: string, userMessage?: string) => new UpstreamError(message, userMessage, true);
+
+const UPSTREAM_TIMEOUT_MS = 5_000;
 
 const trimSlash = (value: string) => value.replace(/\/+$/, "");
 
@@ -80,25 +86,39 @@ export class UpstreamIdentityProvider {
     );
   }
 
-  // Re-checks the user with the provider; fails when the provider refuses or the email is no longer verified.
-  async refresh(refreshToken: string, expectedSub: string): Promise<UpstreamUser> {
-    const user = await this.tokenRequest({ grant_type: "refresh_token", refresh_token: refreshToken }, { expectedSub });
+  // Re-checks the user with the provider. Throws a definite UpstreamError when the provider refuses the
+  // refresh token, the subject changes, or the email is gone, changed without being verified, or unverified.
+  async refresh(refreshToken: string, expectedSub: string, verifiedEmail: string): Promise<UpstreamUser> {
+    const user = await this.tokenRequest(
+      { grant_type: "refresh_token", refresh_token: refreshToken },
+      { expectedSub, verifiedEmail },
+    );
     return { ...user, refreshToken: user.refreshToken ?? refreshToken };
   }
 
   private async tokenRequest(
     params: Record<string, string>,
-    expect: { nonce?: string; expectedSub?: string },
+    expect: { nonce?: string; expectedSub?: string; verifiedEmail?: string },
   ): Promise<UpstreamUser> {
-    const meta = await this.metadata();
-    const response = await fetch(meta.token_endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
-      body: new URLSearchParams({ ...params, client_id: this.config.clientId, client_secret: this.config.clientSecret }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!response.ok) throw new UpstreamError(`upstream ${params.grant_type} failed: HTTP ${response.status}`);
-    const tokens = (await response.json()) as { id_token?: string; access_token?: string; refresh_token?: string };
+    let meta: Discovery;
+    let response: Response;
+    let tokens: { id_token?: string; access_token?: string; refresh_token?: string; error?: string };
+    try {
+      meta = await this.metadata();
+      response = await fetch(meta.token_endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
+        body: new URLSearchParams({ ...params, client_id: this.config.clientId, client_secret: this.config.clientSecret }),
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      });
+      tokens = (await response.json().catch(() => ({}))) as typeof tokens;
+    } catch (error) {
+      throw new UpstreamError(`upstream ${params.grant_type} unreachable: ${error instanceof Error ? error.name : "error"}`);
+    }
+    if (!response.ok) {
+      const message = `upstream ${params.grant_type} failed: HTTP ${response.status}`;
+      throw response.status === 400 && tokens.error === "invalid_grant" ? refused(message) : new UpstreamError(message);
+    }
 
     let claims: JWTPayload = {};
     if (tokens.id_token) {
@@ -110,7 +130,7 @@ export class UpstreamIdentityProvider {
 
     let sub = typeof claims.sub === "string" ? claims.sub : undefined;
     let email = typeof claims.email === "string" ? claims.email : undefined;
-    let verified = email ? claims.email_verified : undefined;
+    let verified: unknown = email ? claims.email_verified : undefined;
     if ((verified === undefined || !email || !sub) && tokens.access_token && meta.userinfo_endpoint) {
       const profile = await this.userinfo(meta.userinfo_endpoint, tokens.access_token);
       const profileSub = profile?.sub ?? profile?.id;
@@ -126,10 +146,12 @@ export class UpstreamIdentityProvider {
     }
 
     if (!sub) throw new UpstreamError("no subject for upstream user");
-    if (expect.expectedSub !== undefined && sub !== expect.expectedSub) throw new UpstreamError("upstream subject changed");
-    if (!email) throw new UpstreamError("no email for upstream user", "Your account has no email address. Add one and try again.");
+    if (expect.expectedSub !== undefined && sub !== expect.expectedSub) throw refused("upstream subject changed");
+    if (!email) throw refused("no email for upstream user", "Your account has no email address. Add one and try again.");
+    // On refresh the provider may omit the flag; the email it verified at sign-in is still good.
+    if (verified === undefined && expect.verifiedEmail !== undefined && email === expect.verifiedEmail) verified = true;
     if (verified !== true && verified !== "true") {
-      throw new UpstreamError(
+      throw refused(
         "upstream email not verified",
         "Your email address is not verified yet. Verify it at odds-api.io, then connect again.",
       );
