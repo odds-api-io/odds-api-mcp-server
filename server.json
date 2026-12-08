@@ -1,9 +1,26 @@
 {
-  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.odds-api-io/odds-api-mcp-server",
+  "title": "Odds-API.io",
   "description": "Odds from 500+ bookmakers in 37 sports: odds, closing lines, settlement, same-game combinations.",
-  "version": "1.10.1",
+  "version": "1.10.2",
   "websiteUrl": "https://docs.odds-api.io/ai-vibe-coding",
+  "icons": [
+    {
+      "src": "https://odds-api.io/icon-512.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "512x512"
+      ]
+    },
+    {
+      "src": "https://odds-api.io/icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
+    }
+  ],
   "repository": {
     "url": "https://github.com/odds-api-io/odds-api-mcp-server",
     "source": "github"
@@ -12,7 +29,7 @@
     {
       "registryType": "npm",
       "identifier": "odds-api-mcp-server",
-      "version": "1.10.1",
+      "version": "1.10.2",
       "transport": {
         "type": "stdio"
       },

@@ -900,6 +900,7 @@ describe("OAuth flow", () => {
 describe("raw API key bearer", () => {
   it("passes a raw Odds-API.io key straight through", async () => {
     const client = await mcpClient(RAW_KEY);
+    expect(client.getServerVersion()).toMatchObject({ name: "odds-api-mcp", title: "Odds-API.io", icons: [{ mimeType: "image/png" }, { mimeType: "image/svg+xml" }] });
     expect((await client.listTools()).tools).toHaveLength(36);
     const result = await client.callTool({ name: "get_sports", arguments: {} });
     expect(result.isError).toBeFalsy();
