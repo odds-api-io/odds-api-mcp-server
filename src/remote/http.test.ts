@@ -164,6 +164,11 @@ beforeAll(async () => {
     }),
     keyLookup: new KeyLookup({ url: "http://key-lookup.test/lookup", secret: LOOKUP_SECRET, ttlMs: 0 }),
     rateLimits: false,
+    domainVerification: {
+      openaiAppsChallenge: "openai-token-123",
+      googleConnectedAppsJson: '{"verification":"google-abc"}',
+      museChallengeTokens: ["muse-one", "muse-two"],
+    },
   });
 });
 
@@ -328,6 +333,49 @@ async function mcpClient(bearer: string) {
 
 // ── Tests ────────────────────────────────────────────────────────────────────
 
+describe("domain verification", () => {
+  it("serves the OpenAI apps challenge as the exact token in plain text", async () => {
+    const res = await fetch(`${mcp.url}/.well-known/openai-apps-challenge`, { redirect: "manual" });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toMatch(/^text\/plain/);
+    expect(await res.text()).toBe("openai-token-123");
+  });
+
+  it("serves the Google connected apps JSON", async () => {
+    const res = await fetch(`${mcp.url}/.well-known/google-connected-apps`);
+    expect(res.headers.get("content-type")).toMatch(/^application\/json/);
+    expect(await res.json()).toEqual({ verification: "google-abc" });
+  });
+
+  it("serves only listed Muse challenge tokens", async () => {
+    for (const token of ["muse-one", "muse-two"]) {
+      const res = await fetch(`${mcp.url}/.well-known/muse-challenge/${token}`);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe(token);
+    }
+    expect((await fetch(`${mcp.url}/.well-known/muse-challenge/other`)).status).toBe(404);
+  });
+
+  it("answers 404 when nothing is configured", async () => {
+    const bare = createApp({
+      publicUrl: "http://127.0.0.1:1",
+      tokenSecret: "test-token-secret-that-is-at-least-32-bytes",
+      store: new MemoryStore(),
+      upstream: new UpstreamIdentityProvider({ issuerUrl: kinde.url, clientId: "x", clientSecret: "y", redirectUri: "http://127.0.0.1:1/cb" }),
+      keyLookup: new KeyLookup({ url: "http://key-lookup.test/lookup", secret: "s" }),
+      rateLimits: false,
+    });
+    const server = await listen(bare);
+    try {
+      for (const path of ["openai-apps-challenge", "google-connected-apps", "muse-challenge/muse-one"]) {
+        expect((await fetch(`${server.url}/.well-known/${path}`)).status).toBe(404);
+      }
+    } finally {
+      await new Promise((r) => server.server.close(r));
+    }
+  });
+});
+
 describe("health and metadata", () => {
   it("serves liveness and readiness", async () => {
     expect(await (await fetch(`${mcp.url}/healthz`)).text()).toBe("ok");
@@ -414,14 +462,15 @@ describe("OAuth flow", () => {
     await client.close();
   });
 
-  it("tells a user without a paid plan where to get one, without calling the API", async () => {
+  it("tells a user without an active plan to check it, with no purchase link and no API call", async () => {
     lookupResponse = { apiKey: null, plan: null };
     const { tokens } = await fullFlow();
     const client = await mcpClient(tokens.access_token);
     const result = await client.callTool({ name: "get_sports", arguments: {} });
     expect(result.isError).toBe(true);
     const text = (result.content as Array<{ text: string }>)[0].text;
-    expect(text).toContain("https://odds-api.io/pricing?ref=mcp-connector");
+    expect(text).toContain("This account has no active Odds-API.io plan. Check the plan in your Odds-API.io account.");
+    expect(text).not.toMatch(/https?:|pricing|upgrade|subscribe/i);
     expect(apiCalls).toHaveLength(0);
     await client.close();
   });

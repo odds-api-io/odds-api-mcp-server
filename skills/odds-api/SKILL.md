@@ -1,6 +1,6 @@
 ---
 name: odds-api
-description: Use the Odds-API.io MCP server to answer questions about sports odds data: odds, events, results, prices above fair odds, cross-bookmaker price gaps, dropping odds, closing lines, result grading, same-game combination pricing and golf outrights. Covers which tool to call first, how to keep responses small, quotas and error handling.
+description: Use the Odds-API.io MCP server to answer questions about sports odds data: odds, events, results, prices above fair odds, cross-bookmaker price gaps, dropping odds, closing lines, result grading, same-game combination quotes and golf outrights. Covers which tool to call first, how to keep responses small, quotas and error handling.
 ---
 
 # Odds-API.io agent guide
@@ -41,7 +41,7 @@ The `odds-api` MCP server wraps the Odds-API.io v3 REST API: odds from 500+ book
 - **403**: the plan or add-on does not include the endpoint (outrights, closing lines, settlement, mappings and dropping odds need a paid plan or add-on). Relay the message, which names what to enable, and do not retry.
 - **429**: the hourly limit is spent until the reset time in the message. Do not retry before then; `get_usage` shows the limit.
 - **400**: fix the arguments (usually a slug or market name).
-- **401**: the key was rejected; the user can check it or choose a plan at https://odds-api.io/pricing?ref=mcp.
+- **401**: the key was rejected; the user can check the key and the plan in their Odds-API.io account.
 
 ## Caching
 
