@@ -3,7 +3,7 @@
   "name": "io.github.odds-api-io/odds-api-mcp-server",
   "title": "Odds-API.io",
   "description": "Odds from 500+ bookmakers in 37 sports: odds, closing lines, settlement, same-game combinations.",
-  "version": "1.10.4",
+  "version": "1.10.5",
   "websiteUrl": "https://docs.odds-api.io/ai-vibe-coding",
   "icons": [
     {
@@ -29,7 +29,7 @@
     {
       "registryType": "npm",
       "identifier": "odds-api-mcp-server",
-      "version": "1.10.4",
+      "version": "1.10.5",
       "transport": {
         "type": "stdio"
       },
