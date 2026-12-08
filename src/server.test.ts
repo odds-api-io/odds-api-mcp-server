@@ -216,7 +216,7 @@ describe("Tool Registry", () => {
 
   it("uses the canonical base URL and version", () => {
     expect(API_BASE_URL).toBe("https://api.odds-api.io/v3");
-    expect(SERVER_VERSION).toBe("1.10.4");
+    expect(SERVER_VERSION).toBe("1.10.5");
   });
 
   it("uses the same title and icons as server.json", () => {

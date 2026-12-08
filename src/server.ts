@@ -13,7 +13,7 @@ import {
 // ── Constants ────────────────────────────────────────────────────────────────
 
 const SERVER_NAME = "odds-api-mcp";
-const SERVER_VERSION = "1.10.4";
+const SERVER_VERSION = "1.10.5";
 const SERVER_TITLE = "Odds-API.io";
 const SERVER_ICONS = [
   { src: "https://odds-api.io/icon-512.png", mimeType: "image/png", sizes: ["512x512"] },
