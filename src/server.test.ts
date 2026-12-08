@@ -1068,7 +1068,7 @@ describe("v3 surface tools", () => {
       id: 1001,
       name: "The Open",
       bookmakers: {
-        DraftKings: [
+        FanDuel: [
           { name: "Winner", odds: [{ label: "A", odds: "5.0" }, { label: "B", odds: "7.0" }, { label: "C", odds: "9.0" }] },
           { name: "Top 10 (Incl. Ties)", odds: [{ label: "A", odds: "1.5" }] },
           { name: "Make Cut", odds: [{ label: "A", yes: "1.1", no: "6.0" }] },
@@ -1081,7 +1081,7 @@ describe("v3 surface tools", () => {
 
     const result = await toolMap.get("get_outright_odds")!.handler({
       id: 1001,
-      bookmakers: "DraftKings,Kalshi",
+      bookmakers: "FanDuel,Kalshi",
       markets: "winner, Top 10 (Incl. Ties)",
       maxRunners: 2,
     });
@@ -1092,9 +1092,9 @@ describe("v3 surface tools", () => {
     expect(url.searchParams.has("markets")).toBe(false);
 
     const body = JSON.parse(result.content[0].text);
-    expect(Object.keys(body.bookmakers)).toEqual(["DraftKings"]);
-    expect(body.bookmakers.DraftKings.map((m: { name: string }) => m.name)).toEqual(["Winner", "Top 10 (Incl. Ties)"]);
-    expect(body.bookmakers.DraftKings[0].odds).toHaveLength(2);
+    expect(Object.keys(body.bookmakers)).toEqual(["FanDuel"]);
+    expect(body.bookmakers.FanDuel.map((m: { name: string }) => m.name)).toEqual(["Winner", "Top 10 (Incl. Ties)"]);
+    expect(body.bookmakers.FanDuel[0].odds).toHaveLength(2);
   });
 
   it("get_outright_odds returns the payload untouched without filters", () => {
