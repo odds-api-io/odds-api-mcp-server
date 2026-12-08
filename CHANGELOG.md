@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.10.3 (2026-12-08)
+
+- Errors and guidance no longer link to pricing or upgrade pages, in hosted and local mode. Without an active plan the hosted server says: "This account has no active Odds-API.io plan. Check the plan in your Odds-API.io account." Purchase links in API error messages are removed before they reach the model.
+- Same-game combination tools are titled as quotes ("List bookmakers that quote same-game combinations", "Get selections for same-game combination quotes").
+- Hosted mode serves directory domain-verification files from environment variables: `/.well-known/openai-apps-challenge` (`OPENAI_APPS_CHALLENGE`), `/.well-known/google-connected-apps` (`GOOGLE_CONNECTED_APPS_JSON`) and `/.well-known/muse-challenge/<token>` (`MUSE_CHALLENGE_TOKENS`, comma-separated). Each answers 404 when unset.
+
 ## 1.10.2 (2026-12-08)
 
 - `server.json` now has a `title` ("Odds-API.io") and `icons` (512x512 PNG and SVG), using the 2025-12-11 registry schema.

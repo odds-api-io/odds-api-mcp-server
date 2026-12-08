@@ -13,7 +13,7 @@ import {
 // ── Constants ────────────────────────────────────────────────────────────────
 
 const SERVER_NAME = "odds-api-mcp";
-const SERVER_VERSION = "1.10.2";
+const SERVER_VERSION = "1.10.3";
 const SERVER_TITLE = "Odds-API.io";
 const SERVER_ICONS = [
   { src: "https://odds-api.io/icon-512.png", mimeType: "image/png", sizes: ["512x512"] },
@@ -22,8 +22,8 @@ const SERVER_ICONS = [
 const API_BASE_URL = "https://api.odds-api.io/v3";
 let apiBaseUrl = API_BASE_URL;
 const DOCS_BASE_URL = "https://docs.odds-api.io";
-const PRICING_URL = "https://odds-api.io/pricing?ref=mcp";
-const CONNECTOR_PRICING_URL = "https://odds-api.io/pricing?ref=mcp-connector";
+const NO_PLAN_MESSAGE =
+  "This account has no active Odds-API.io plan. Check the plan in your Odds-API.io account.";
 
 const SERVER_INSTRUCTIONS = `Odds-API.io: sports odds data. Live and pre-match odds from 500+ bookmakers across 37 sports, plus events, results and historical prices.
 
@@ -122,7 +122,7 @@ async function currentApiKey(): Promise<string> {
   if (!context.apiKey) {
     throw new Error(
       context.remote
-        ? `No Odds-API.io API key is linked to this account. Using these tools needs a paid plan: ${CONNECTOR_PRICING_URL}`
+        ? NO_PLAN_MESSAGE
         : "ODDS_API_KEY environment variable is not set",
     );
   }
@@ -161,17 +161,24 @@ function recordRateLimit(headers: Headers | undefined): void {
   };
 }
 
+// Directory guidelines bar purchase links in app output, so API error bodies are passed on without them.
+function withoutPurchaseLinks(text: string): string {
+  return text
+    .replace(/:?\s*\(?https?:\/\/[^\s"')]*\b(pricing|upgrade|checkout|billing|subscribe|subscription)[^\s"')]*\)?/gi, "")
+    .replace(/\b(upgrade|subscribe) (at|on|here)\b:?/gi, "check your plan");
+}
+
 function describeApiError(status: number, body: string, reset: string | null): string {
-  const base = `API error ${status}: ${body}`;
+  const base = `API error ${status}: ${withoutPurchaseLinks(body)}`;
   switch (status) {
     case 400:
       return `${base}. Fix the arguments and try again. For market names call get_markets; for slugs call get_sports and get_leagues.`;
     case 401:
       return currentContext().remote
-        ? `${base}. The Odds-API.io API key for this connection was rejected. Ask the user to disconnect and reconnect the Odds-API.io connector (or, if they set the key by hand, to check it); plans are at ${CONNECTOR_PRICING_URL}.`
-        : `${base}. The ODDS_API_KEY was rejected. Ask the user to check the key in their MCP config; plans are at ${PRICING_URL}.`;
+        ? `${base}. The Odds-API.io API key for this connection was rejected. Ask the user to disconnect and reconnect the Odds-API.io connector (or, if they set the key by hand, to check it) and to check the plan in their Odds-API.io account.`
+        : `${base}. The ODDS_API_KEY was rejected. Ask the user to check the key in their MCP config and the plan in their Odds-API.io account.`;
     case 403:
-      return `${base}. This key's plan or add-ons do not include this endpoint. Tell the user what the message says (it names the plan or add-on and where to enable it). Retrying will not help.`;
+      return `${base}. This key's plan or add-ons do not include this endpoint. Tell the user what the message says (it names the plan or add-on that includes it). Retrying will not help.`;
     case 404:
       return `${base}. Nothing was found for these arguments.`;
     case 429:
@@ -1258,7 +1265,7 @@ const tools: ToolDefinition[] = [
 
   {
     name: "list_sgp_bookmakers",
-    title: "List bookmakers with same-game combination pricing",
+    title: "List bookmakers that quote same-game combinations",
     description:
       "List the bookmakers that quote same-game combinations right now (the list grows; never assume a fixed set): name, sports, maxLegs, jurisdiction (the region the price applies to) and status (live, paused or degraded). Prefer bookmakers whose status is live; degraded means the status could not be checked and quotes may still work; paused means quotes are temporarily unavailable. Call this first, then get_sgp_legs. Included in all paid plans.",
     annotations: READ_ONLY,
@@ -1276,7 +1283,7 @@ const tools: ToolDefinition[] = [
   },
   {
     name: "get_sgp_legs",
-    title: "Get selections for same-game combination pricing",
+    title: "Get selections for same-game combination quotes",
     description:
       "List the legs of one pre-match event that can go into a same-game combination. Each leg has a copy-pasteable legId, market, hdp, label, side and, per bookmaker, eligible (can be combined there), price and updatedAt. Pass the legId values to quote_sgp; never build a legId by hand. The response also has bookmakers: one entry per requested bookmaker, in request order, with status ok, leg_unavailable, unsupported or temporarily_unavailable. When it is not ok, every leg reads eligible false at that bookmaker and nextAction says what to do: retry_later (call get_sgp_legs again after retryAfter seconds) or choose_other_bookmaker; leave that bookmaker out of quote_sgp. Choose legs that are eligible at every bookmaker you will quote, and never two sides of one line (for example ML home and ML away, or over and under the same total): the API rejects that with a 400. Page with limit (default 200, max 1000) and skip while hasMore is true. Use markets to keep the response small. Included in all paid plans.",
     annotations: READ_ONLY,

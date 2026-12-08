@@ -22,6 +22,14 @@ export interface AppOptions {
   keyLookup: KeyLookup;
   rateLimits?: boolean;
   maxUnusedClients?: number;
+  domainVerification?: DomainVerification;
+}
+
+// Tokens that app directories ask a domain to serve to prove ownership.
+export interface DomainVerification {
+  openaiAppsChallenge?: string;
+  googleConnectedAppsJson?: string;
+  museChallengeTokens?: string[];
 }
 
 const RESOURCE_NAME = "Odds-API.io sports odds data";
@@ -113,6 +121,21 @@ export function createApp(options: AppOptions): express.Express {
     } catch {
       res.status(503).type("text/plain").send("store unavailable");
     }
+  });
+
+  const verification = options.domainVerification ?? {};
+  app.get("/.well-known/openai-apps-challenge", (_req, res) => {
+    if (!verification.openaiAppsChallenge) return void res.status(404).end();
+    res.type("text/plain").send(verification.openaiAppsChallenge);
+  });
+  app.get("/.well-known/google-connected-apps", (_req, res) => {
+    if (!verification.googleConnectedAppsJson) return void res.status(404).end();
+    res.type("application/json").send(verification.googleConnectedAppsJson);
+  });
+  app.get("/.well-known/muse-challenge/:token", (req, res) => {
+    const token = req.params.token;
+    if (!verification.museChallengeTokens?.includes(token)) return void res.status(404).end();
+    res.type("text/plain").send(token);
   });
 
   const authorizationServerMetadata = {

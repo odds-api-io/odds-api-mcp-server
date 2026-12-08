@@ -161,7 +161,7 @@ describe("Tool Registry", () => {
 
   it("every text a reviewer reads is free of wagering vocabulary", () => {
     const flagged =
-      /\b(stakes?|optimalStakes|maxStake|wager\w*|bets?|betting|betSide|sharp|punters?|bookies?|profit\w*|edges?|tips?|picks?|parlays?|arbitrage|gambl\w*)\b/i;
+      /\b(stakes?|optimalStakes|maxStake|wager\w*|bets?|betting|betSide|sharp|punters?|bookies?|profit\w*|edges?|tips?|picks?|parlays?|arbitrage|gambl\w*|pricing|upgrade\w*|subscribe\w*)\b|plan at http|odds-api\.io\/pricing/i;
     const texts: string[] = [SERVER_INSTRUCTIONS];
     const walk = (schema: { properties?: Record<string, unknown>; items?: unknown }) => {
       for (const value of Object.values(schema.properties ?? {})) {
@@ -216,7 +216,7 @@ describe("Tool Registry", () => {
 
   it("uses the canonical base URL and version", () => {
     expect(API_BASE_URL).toBe("https://api.odds-api.io/v3");
-    expect(SERVER_VERSION).toBe("1.10.2");
+    expect(SERVER_VERSION).toBe("1.10.3");
   });
 
   it("uses the same title and icons as server.json", () => {
@@ -1117,8 +1117,9 @@ describe("v3 surface tools", () => {
     const promise = toolMap.get("list_outrights")!.handler({ sport: "golf" });
     await expect(promise).rejects.toThrow("API error 403");
     await expect(toolMap.get("list_outrights")!.handler({ sport: "golf" })).rejects.toThrow(
-      /Outrights are a paid add-on.*dashboard\/billing#outrights.*Retrying will not help/,
+      /Outrights are a paid add-on\. Add it in your dashboard".*Retrying will not help/,
     );
+    await expect(toolMap.get("list_outrights")!.handler({ sport: "golf" })).rejects.not.toThrow(/https?:|billing/);
   });
 
   it("429 errors carry the reset time and say not to retry", async () => {
@@ -1130,6 +1131,18 @@ describe("v3 surface tools", () => {
     await expect(toolMap.get("get_sports")!.handler({})).rejects.toThrow(
       /API error 429.*until 2026-11-06T15:00:00Z.*Do not retry/,
     );
+  });
+
+  it("error messages and the guide carry no purchase links or upgrade prompts", async () => {
+    const purchase = /pricing|upgrade|subscribe|plan at http/i;
+    for (const status of [401, 403]) {
+      globalThis.fetch = mockFetchJson({ error: "Not on your plan. Upgrade at https://odds-api.io/pricing?x=1 today" }, status);
+      const error = await apiRequest("/sports").catch((e: Error) => e);
+      expect((error as Error).message).not.toMatch(purchase);
+      expect((error as Error).message).toContain("Not on your plan.");
+    }
+    const guide = readFileSync(new URL("../skills/odds-api/SKILL.md", import.meta.url), "utf8");
+    expect(guide).not.toMatch(purchase);
   });
 
   it("error messages never contain the API key", async () => {

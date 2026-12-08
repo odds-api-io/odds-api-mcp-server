@@ -157,7 +157,7 @@ The server is its own OAuth 2.1 authorization server and lets users sign in with
 - Discovery: `/.well-known/oauth-protected-resource` (RFC 9728) and `/.well-known/oauth-authorization-server` (RFC 8414). A request to `/mcp` without a token gets a 401 with `WWW-Authenticate: Bearer resource_metadata=...`.
 - Dynamic client registration at `/register` (RFC 7591), `/authorize` (PKCE S256 required), `/token` (authorization code and refresh token grants) and `/revoke`. Redirect URIs must use https, except on localhost.
 - Access tokens are short-lived signed JWTs; refresh tokens are opaque, stored hashed and rotated on every use.
-- After sign-in the server looks up the user's Odds-API.io key by email and uses it for their tool calls. Users without a paid plan get a message pointing to [odds-api.io/pricing](https://odds-api.io/pricing?ref=mcp-connector).
+- After sign-in the server looks up the user's Odds-API.io key by email and uses it for their tool calls. Users without an active plan get a message asking them to check the plan in their Odds-API.io account.
 - Clients that do not do OAuth can send an Odds-API.io key directly as `Authorization: Bearer <api-key>`.
 
 | Variable | Required | Description |
@@ -171,6 +171,9 @@ The server is its own OAuth 2.1 authorization server and lets users sign in with
 | `MCP_TOKEN_SECRET` | Yes | Secret for signing access tokens, at least 32 bytes |
 | `KEY_LOOKUP_URL`, `KEY_LOOKUP_SECRET` | Yes | Endpoint that returns `{"apiKey": string \| null, "plan": string \| null}` for `?email=`, called with `Authorization: Bearer <secret>` |
 | `API_BASE_URL` | No | Odds-API.io base URL (default `https://api.odds-api.io/v3`) |
+| `OPENAI_APPS_CHALLENGE` | No | Token served as plain text at `/.well-known/openai-apps-challenge` |
+| `GOOGLE_CONNECTED_APPS_JSON` | No | JSON served at `/.well-known/google-connected-apps` |
+| `MUSE_CHALLENGE_TOKENS` | No | Comma-separated tokens; `/.well-known/muse-challenge/<token>` returns the token when it is listed |
 
 `GET /healthz` is a liveness check and `GET /readyz` also checks Redis. The Docker image runs the stdio server by default; run `node dist/http.js` as the command for the remote server.
 
