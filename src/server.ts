@@ -13,7 +13,7 @@ import {
 // ── Constants ────────────────────────────────────────────────────────────────
 
 const SERVER_NAME = "odds-api-mcp";
-const SERVER_VERSION = "1.10.3";
+const SERVER_VERSION = "1.10.4";
 const SERVER_TITLE = "Odds-API.io";
 const SERVER_ICONS = [
   { src: "https://odds-api.io/icon-512.png", mimeType: "image/png", sizes: ["512x512"] },
@@ -1555,14 +1555,15 @@ const tools: ToolDefinition[] = [
     name: "get_usage",
     title: "Request quota",
     description:
-      "Hourly request limit, requests remaining and reset time for this API key, read from the rate-limit headers of the latest API call in this session. If no call has been made yet it calls get_sports once, which counts as one request. Use it to plan bulk work or to explain a 429.",
+      "Hourly request limit, requests remaining and reset time for this API key, read from the rate-limit headers of the latest API call in this session. If no call has been made yet it calls get_leagues once for football, which counts as one request. Use it to plan bulk work or to explain a 429.",
     annotations: READ_ONLY,
     inputSchema: { type: "object", properties: {}, required: [] },
     async handler() {
       let source = "latest API call this session";
       if (!getLastRateLimit()) {
-        await apiRequest("/sports");
-        source = "a get_sports call made just now";
+        // /sports is outside the rate limiter, so it returns no rate-limit headers.
+        await apiRequest("/leagues", { sport: "football" });
+        source = "a get_leagues call made just now";
       }
       const rateLimit = getLastRateLimit();
       if (!rateLimit) {
