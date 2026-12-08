@@ -1,6 +1,6 @@
 {
   "name": "odds-api",
-  "version": "1.10.1",
+  "version": "1.10.2",
   "description": "Sports odds data from 500+ bookmakers across 37 sports: live and pre-match odds, odds summaries, line movements, closing odds, results and golf outrights, through the hosted Odds-API.io MCP server. Sign in with your Odds-API.io account.",
   "author": {
     "name": "Odds-API.io",

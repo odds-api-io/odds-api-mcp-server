@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.2 (2026-12-08)
+
+- `server.json` now has a `title` ("Odds-API.io") and `icons` (512x512 PNG and SVG), using the 2025-12-11 registry schema.
+- The server reports the same title, icons and website in its `serverInfo` when a client connects.
+
 ## 1.10.1 (2026-12-07)
 
 - Tool descriptions read as sports data throughout. `get_price_gaps` describes the gap size as a percentage without naming the response's stake fields; `get_prices_above_fair` describes the outcome side and the ratio of price to fair estimate; `get_dropping_odds` refers to market-leading bookmakers; the minimum gap argument is described as a gap size. The same wording is in SKILL.md, the README and `manifest.json`. Tool names, arguments and responses are unchanged.

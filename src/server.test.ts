@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Must run before any module evaluation (vi.hoisted is lifted above imports)
@@ -41,6 +42,8 @@ import {
   getLastRateLimit,
   resetRateLimit,
   SERVER_VERSION,
+  SERVER_TITLE,
+  SERVER_ICONS,
   SERVER_INSTRUCTIONS,
   API_BASE_URL,
 } from "./server.js";
@@ -213,7 +216,13 @@ describe("Tool Registry", () => {
 
   it("uses the canonical base URL and version", () => {
     expect(API_BASE_URL).toBe("https://api.odds-api.io/v3");
-    expect(SERVER_VERSION).toBe("1.10.1");
+    expect(SERVER_VERSION).toBe("1.10.2");
+  });
+
+  it("uses the same title and icons as server.json", () => {
+    const serverJson = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8"));
+    expect(SERVER_TITLE).toBe(serverJson.title);
+    expect(SERVER_ICONS).toEqual(serverJson.icons);
   });
 
   it("has no duplicate tool names", () => {

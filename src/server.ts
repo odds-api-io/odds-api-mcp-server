@@ -13,7 +13,12 @@ import {
 // ── Constants ────────────────────────────────────────────────────────────────
 
 const SERVER_NAME = "odds-api-mcp";
-const SERVER_VERSION = "1.10.1";
+const SERVER_VERSION = "1.10.2";
+const SERVER_TITLE = "Odds-API.io";
+const SERVER_ICONS = [
+  { src: "https://odds-api.io/icon-512.png", mimeType: "image/png", sizes: ["512x512"] },
+  { src: "https://odds-api.io/icon.svg", mimeType: "image/svg+xml", sizes: ["any"] },
+];
 const API_BASE_URL = "https://api.odds-api.io/v3";
 let apiBaseUrl = API_BASE_URL;
 const DOCS_BASE_URL = "https://docs.odds-api.io";
@@ -1646,7 +1651,7 @@ const promptArgumentAliases: Record<string, Record<string, string>> = { grade_se
 
 function createServer(): Server {
   const server = new Server(
-    { name: SERVER_NAME, version: SERVER_VERSION },
+    { name: SERVER_NAME, title: SERVER_TITLE, version: SERVER_VERSION, websiteUrl: "https://odds-api.io", icons: SERVER_ICONS },
     { capabilities: { tools: {}, resources: {}, prompts: {} }, instructions: SERVER_INSTRUCTIONS },
   );
 
@@ -1782,6 +1787,8 @@ export {
   getLastRateLimit,
   resetRateLimit,
   SERVER_NAME,
+  SERVER_TITLE,
+  SERVER_ICONS,
   SERVER_INSTRUCTIONS,
   SERVER_VERSION,
   API_BASE_URL,
