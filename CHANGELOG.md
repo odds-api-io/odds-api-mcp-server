@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Docs: the extension description counts 37 sports (it said 34). The Docker image carries OCI labels with the current coverage. The outdated 1.8.2 `.mcpb` bundle is no longer kept in the repository; each release attaches a fresh one.
+
 ## 1.10.4 (2026-12-08)
 
 - `get_usage` reports the hourly limit on the hosted server again. When no call has been made yet in the session, it now calls `get_leagues` for football instead of `get_sports`: the sports list is not rate-limited, so it carries no rate-limit headers, and on the hosted server every request starts a new session.
