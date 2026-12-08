@@ -562,27 +562,27 @@ describe("Tool Handlers", () => {
     globalThis.fetch = fetchMock;
 
     const legs = [{ legId: "1|ML|||home" }, { legId: "1|Totals|221.5||over", expectedPrice: "1.95" }];
-    await toolMap.get("quote_sgp")!.handler({ eventId: 1, bookmakers: "DraftKings", legs });
+    await toolMap.get("quote_sgp")!.handler({ eventId: 1, bookmakers: "BetRivers", legs });
 
     const [calledUrl, init] = fetchMock.mock.calls[0];
     expect(new URL(calledUrl).pathname.endsWith("/sgp/quote")).toBe(true);
     expect(init.method).toBe("POST");
     expect(init.headers["Content-Type"]).toBe("application/json");
-    expect(JSON.parse(init.body)).toEqual({ eventId: 1, bookmakers: "DraftKings", legs });
+    expect(JSON.parse(init.body)).toEqual({ eventId: 1, bookmakers: "BetRivers", legs });
   });
 
   it("get_sgp_legs gets /sgp/legs with eventId, bookmakers, markets and paging", async () => {
     const fetchMock = mockFetchJson({ legs: [], hasMore: false });
     globalThis.fetch = fetchMock;
 
-    await toolMap.get("get_sgp_legs")!.handler({ eventId: 1, bookmakers: "DraftKings", markets: "ML,Totals", limit: 50, skip: 100 });
+    await toolMap.get("get_sgp_legs")!.handler({ eventId: 1, bookmakers: "BetRivers", markets: "ML,Totals", limit: 50, skip: 100 });
 
     const [calledUrl, init] = fetchMock.mock.calls[0];
     const url = new URL(calledUrl);
     expect(url.pathname.endsWith("/sgp/legs")).toBe(true);
     expect(init.method ?? "GET").toBe("GET");
     expect(url.searchParams.get("eventId")).toBe("1");
-    expect(url.searchParams.get("bookmakers")).toBe("DraftKings");
+    expect(url.searchParams.get("bookmakers")).toBe("BetRivers");
     expect(url.searchParams.get("markets")).toBe("ML,Totals");
     expect(url.searchParams.get("limit")).toBe("50");
     expect(url.searchParams.get("skip")).toBe("100");
