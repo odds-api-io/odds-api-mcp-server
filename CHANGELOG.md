@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.4 (2026-12-08)
+
+- `get_usage` reports the hourly limit on the hosted server again. When no call has been made yet in the session, it now calls `get_leagues` for football instead of `get_sports`: the sports list is not rate-limited, so it carries no rate-limit headers, and on the hosted server every request starts a new session.
+
 ## 1.10.3 (2026-12-08)
 
 - Errors and guidance no longer link to pricing or upgrade pages, in hosted and local mode. Without an active plan the hosted server says: "This account has no active Odds-API.io plan. Check the plan in your Odds-API.io account." Purchase links in API error messages are removed before they reach the model.

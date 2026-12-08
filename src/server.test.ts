@@ -216,7 +216,7 @@ describe("Tool Registry", () => {
 
   it("uses the canonical base URL and version", () => {
     expect(API_BASE_URL).toBe("https://api.odds-api.io/v3");
-    expect(SERVER_VERSION).toBe("1.10.3");
+    expect(SERVER_VERSION).toBe("1.10.4");
   });
 
   it("uses the same title and icons as server.json", () => {
@@ -1178,8 +1178,17 @@ describe("v3 surface tools", () => {
     const result = await toolMap.get("get_usage")!.handler({});
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(urlOf(fetchMock).pathname).toBe("/v3/sports");
-    expect(JSON.parse(result.content[0].text)).toMatchObject({ remaining: 4999, source: expect.stringContaining("get_sports") });
+    expect(urlOf(fetchMock).pathname).toBe("/v3/leagues");
+    expect(urlOf(fetchMock).searchParams.get("sport")).toBe("football");
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ remaining: 4999, source: expect.stringContaining("get_leagues") });
+  });
+
+  it("get_usage says so when the API sends no rate-limit headers", async () => {
+    globalThis.fetch = mockFetchJson([], 200);
+
+    const result = await toolMap.get("get_usage")!.handler({});
+
+    expect(result.content[0].text).toBe("The API did not return rate-limit headers for this key.");
   });
 
   it("grade_selections accepts label-only selections", () => {
