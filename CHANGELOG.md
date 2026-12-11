@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.6 (2026-12-11)
+
+- Docs: bookmaker trademark notice. Metadata: drop bookmaker brand keywords.
+
 ## 1.10.5 (2026-12-08)
 
 - Docs: updated the bookmaker names used in examples, and the package keywords. No changes to tools.

@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "odds-api",
   "display_name": "Odds-API.io",
-  "version": "1.10.5",
+  "version": "1.10.6",
   "description": "Sports odds data from 500+ bookmakers across 37 sports. Odds, odds summaries, closing lines, results grading, same-game combination quotes, golf outrights, prices above fair odds, cross-bookmaker price gaps and dropping odds.",
   "long_description": "Connect Claude to Odds-API.io for sports odds data.\n\nFetch live and pre-match odds from 500+ bookmakers across football, basketball, tennis, baseball, ice hockey and 29 more sports. Compare prices with best, average and fair odds per line, track line movements and dropping odds, find prices above fair odds and cross-bookmaker price gaps, pull closing lines for whole seasons, grade selections against final results, price same-game combinations across bookmakers, and get golf outright odds and results (Outrights add-on).\n\nRequires an API key from a paid plan at odds-api.io/pricing.",
   "author": {
