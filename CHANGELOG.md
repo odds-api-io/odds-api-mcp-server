@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Docs: the extension description counts 37 sports (it said 34). The Docker image carries OCI labels with the current coverage. The outdated 1.8.2 `.mcpb` bundle is no longer kept in the repository; each release attaches a fresh one.
+
 ## 1.10.6 (2026-12-11)
 
 - Docs: bookmaker trademark notice. Metadata: drop bookmaker brand keywords.
