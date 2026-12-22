@@ -1,6 +1,6 @@
 {
   "name": "odds-api-mcp-server",
-  "version": "1.10.6",
+  "version": "1.10.7",
   "description": "MCP server for the Odds-API.io sports betting odds API: live and pre-match odds API for 500+ bookmakers in Claude, Cursor and other AI agents",
   "type": "module",
   "main": "dist/index.js",
@@ -57,7 +57,7 @@
     "type": "git",
     "url": "git+https://github.com/odds-api-io/odds-api-mcp-server.git"
   },
-  "homepage": "https://github.com/odds-api-io/odds-api-mcp-server#readme",
+  "homepage": "https://odds-api.io",
   "bugs": {
     "url": "https://github.com/odds-api-io/odds-api-mcp-server/issues"
   },
